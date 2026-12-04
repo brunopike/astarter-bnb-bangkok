@@ -636,7 +636,7 @@ export function createWorkbenchCharts(stage,{onSelectSymbol=()=>{},onMarketScan=
   }
   const active=syncMotion();
   const liveMarket=marketMode(context)!=='demo';
-  const sourcesActive=Boolean(!disposed&&context&&!host.hidden&&!document.hidden&&document.body.dataset.page==='workbench'&&(document.body.dataset.workbenchView==='photonic'||liveMarket)&&!context.paused&&document.body.dataset.paused!=='true');
+  const sourcesActive=Boolean(!disposed&&context&&context.sourcesReady!==false&&!host.hidden&&!document.hidden&&document.body.dataset.page==='workbench'&&(document.body.dataset.workbenchView==='photonic'||liveMarket)&&!context.paused&&document.body.dataset.paused!=='true');
   scanner.update(context?.scanTasks||context?.tasks||[],sourcesActive);
   background.setActive(sourcesActive&&context.researchMode==='live_readonly'&&(context.scanTasks||context.tasks||[]).some(task=>task.domain==='Crypto'));background.tick();
   const scanRows=scanner.rows();onMarketScan(scanRows);const scanFeedback=scanMotion.read(scanRows,active);

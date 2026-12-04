@@ -121,7 +121,7 @@ export function workbenchEvents(research,task){
  return rows.filter(e=>(!Number.isFinite(start)||e.id>=start)&&(task.started===null||e.at>=task.started)).slice(0,5);
 }
 
-export function createWorkbenchTerminal({research,desk,workspace,onSelect,onOpen,onResize,getJobs=()=>[],getHandoff=()=>null,privateUI=null}){
+export function createWorkbenchTerminal({research,desk,workspace,onSelect,onOpen,onResize,getJobs=()=>[],getHandoff=()=>null,privateUI=null,sourcesReady=()=>true}){
  const stage=document.querySelector('.network-stage'),main=document.querySelector('.workspace');
  const ribbon=document.createElement('section');ribbon.className='terminal-ribbon terminal-new';ribbon.setAttribute('data-localized-ui','');main.prepend(ribbon);let opticalHeader=null;
  const teams=document.createElement('section');teams.className='terminal-teams terminal-new';teams.setAttribute('data-localized-ui','');document.querySelector('.status-panel').append(teams);
@@ -133,7 +133,10 @@ export function createWorkbenchTerminal({research,desk,workspace,onSelect,onOpen
  research.setSharedRefresh?.(resource=>chartSuite.refreshShared(resource));
  const chartToggle=document.createElement('button');chartToggle.type='button';chartToggle.className='terminal-data-toggle';chartToggle.setAttribute('aria-controls','workbench-analytics');stage.querySelector('.stage-controls').append(chartToggle);
  chartSuite.host.tabIndex=-1;
+ let dataViewRequested=false;
  chartToggle.onclick=()=>{
+  dataViewRequested=true;
+  update();
   chartSuite.host.focus({preventScroll:true});
   // The workbench above the charts can grow during startup and move a smooth scroll's destination.
   chartSuite.host.scrollIntoView({block:'start',behavior:'instant'});
@@ -318,7 +321,7 @@ export function createWorkbenchTerminal({research,desk,workspace,onSelect,onOpen
   chartSuite.host.hidden=!hasChart;chartToggle.hidden=!hasChart;
   if(!focus.task){put(flowContent,`<p>${L('等待研究范围中的新线索','Waiting for evidence in your research scope')}</p>`);return;}
   const {task,stages,linked,orders,filled,blocked,candidate,draft}=focus;
-  chartSuite.update({task,researchMode:research.mode,scanTasks:research.tasks.filter(item=>research.accepts(item)),tasks:research.tasks.filter(item=>research.accepts(item)),focus,trade,syncStatus:desk.syncStatus?.(),risk:workspace.s.risk,time:research.time,paused});
+  chartSuite.update({task,researchMode:research.mode,scanTasks:research.tasks.filter(item=>research.accepts(item)),tasks:research.tasks.filter(item=>research.accepts(item)),focus,trade,syncStatus:desk.syncStatus?.(),risk:workspace.s.risk,time:research.time,paused,sourcesReady:dataViewRequested||sourcesReady()});
   if(visibleTasks.length)selected=requested;
   if(document.body.dataset.workbenchView==='photonic')return;
   const notes=[L(...phaseNames[task.phase]),focus.complete?task.title:L('整理来源与分歧','Checking sources & conflicts'),linked?trade.session.strategy+' · v'+trade.session.strategyVersion:draft?draft.strategy+' · v'+draft.version:L('尚未选择','Not selected'),linked?`${trade.session.amount} / ${trade.session.cap} USDT`:draft?`${draft.amount} / ${draft.cap} USDT`:'—',linked?focus.unknown?L('结果待确认','Outcome unknown'):trade.signal?L('等待订单确认','Waiting for confirmation'):label(trade.state):L('尚未执行','Not executed'),filled.length?filled.length+L(' 笔委托已有成交',' orders with fills'):L('等待成交记录','Awaiting fill records')];

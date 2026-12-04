@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMarketHubRelay} from './market-hub-relay.mjs';
-import {HUB_RESOURCES,HUB_SYMBOLS} from './market-hub-data.mjs';
+import {HUB_RESOURCES,HUB_SYMBOLS,marketSummaryView,normalizeHubResource} from './market-hub-data.mjs';
 import {PUBLIC_NEWS_SOURCE} from './public-news.mjs';
 import {PUBLIC_SOCIAL_SOURCE} from './public-social.mjs';
 const NOW=Date.UTC(2026,10,4,12),body={data:{total_market_cap:{usd:1000},total_volume:{usd:200},market_cap_percentage:{btc:55},market_cap_change_percentage_24h_usd:2,updated_at:NOW/1000}};
 const response=(value,status=200,retry=null)=>({ok:status===200,status,headers:{get:key=>key==='Retry-After'?retry:null},text:async()=>JSON.stringify(value)});
 const depth={lastUpdateId:123,bids:[['99.99','2'],['99.90','3']],asks:[['100.01','4'],['100.10','5']]};
-async function call(handle,url='/api/market-hub?resource=global',method='GET'){
- const result={};result.handled=await handle({url,method},{writeHead(status,headers){result.status=status;result.headers=headers;},end(text){result.body=JSON.parse(text);}});return result;
+async function call(handle,url='/api/market-hub?resource=global',method='GET',headers){
+ const result={};result.handled=await handle({url,method,headers},{writeHead(status,headers){result.status=status;result.headers=headers;},end(text){result.body=JSON.parse(text);}});return result;
 }
 test('a market snapshot keeps the provider that supplied its data through retries and cache hits',async t=>{
  const previous=process.env.COINMARKETCAP_API_KEY;
@@ -444,4 +444,19 @@ test('a Retry-After on a fixed resource still holds every key of that provider, 
  assert.equal(calls.length,6);
  at+=540000;for(const path of ['resource=global','resource=search&query=late','resource=candles&symbol=ETHUSDT&interval=1m'])assert.equal((await call(handle,'/api/market-hub?'+path)).status,200,path);
  assert.equal(calls.length,9);
+});
+
+
+test('normalized market projection reuses the original snapshot, coverage and source timestamp',async()=>{
+ const coins=[{id:'bitcoin',symbol:'btc',name:'Bitcoin',current_price:500,market_cap:1e7,last_updated:new Date(NOW-1000).toISOString(),ath_date:'2026-01-01',sparkline_in_7d:{price:[492,500]},extra_upstream_fields:'x'.repeat(2048)}];
+ let requests=0;
+ const relay=createMarketHubRelay({now:()=>NOW,fetchImpl:async()=>{requests++;return response(coins);}});
+ const url='/api/market-hub?resource=assets';
+ const [base,summary]=await Promise.all([call(relay,url),call(relay,url,'GET',{'x-astarter-view':marketSummaryView})]);
+ assert.equal(base.status,200);assert.equal(summary.status,200);
+ assert.equal(requests,1);
+ assert.equal(summary.body.schema,marketSummaryView);
+ const raw=base.body;
+ assert.deepEqual(summary.body.snapshot,JSON.parse(JSON.stringify(normalizeHubResource('assets',raw.body,raw.receivedAt,raw.source))));
+ assert.ok(JSON.stringify(summary.body).length<JSON.stringify(base.body).length/4);
 });

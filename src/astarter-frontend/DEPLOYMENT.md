@@ -51,3 +51,9 @@ Private HTTP adapters require `ASTARTER_PRIVATE_SERVICE_ORIGIN` and separate `AS
 ## Runtime
 
 Node.js 24, npm lockfile v3, native ESM. Vercel serves `dist/`, the existing `/api/market-hub` function and the private wallet/research HTTP adapters. Wallet has a 30-second function ceiling, research 60 seconds; clients retain the original request identity when a research outcome is unknown. Public upstream providers can rate-limit or fail; their existing error/quality states remain visible.
+
+## Public market views and portrait startup
+
+The browser requests compact public views through the existing `/api/market-hub` relay. `market-summary-v1` returns the server-normalized market snapshot used by Data. `signal-observation-v1` calculates the existing signal metrics on completed candles and includes the card’s recent closes and the existing short observation window. Both views share the underlying public source read and keep its time and attribution. The original response is still available to clients that request candles for charts or do not send a view header.
+
+Deep Brain starts its WebGL frame independently of the full product. The portrait draws before the procedural background is complete. LensWave binds its controls independently of its visualization. To check a release, start with an empty browser cache and verify first interaction as well as the final rendering on mobile and desktop.

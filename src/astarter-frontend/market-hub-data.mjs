@@ -69,6 +69,16 @@ export function normalizeHubResource(key,body,receivedAt=Date.now(),source=HUB_R
  valid(asOf===null||Number.isFinite(asOf)&&asOf>0&&asOf<=receivedAt+300000);
  return {data,asOf,receivedAt,...(HUB_RESOURCES[key].source?{source,provider:hubProvider(key,source)}:{})};
 }
+export const marketSummaryView='market-summary-v1';
+export const marketSummaryResources=Object.freeze(['global','assets','categories','exchanges','sentiment']);
+function readMarketSummary(key,envelope,at){
+ const {resource,snapshot}=envelope;
+ valid(resource===key&&snapshot&&finite(snapshot.receivedAt)&&snapshot.receivedAt>0&&snapshot.receivedAt<=at+300000);
+ valid(snapshot.asOf===null||finite(snapshot.asOf)&&snapshot.asOf>0&&snapshot.asOf<=snapshot.receivedAt+300000);
+ if(key==='global')valid(finite(snapshot.data?.cap)&&snapshot.data.cap>0);
+ else valid(Array.isArray(snapshot.data)&&snapshot.data.length>0&&snapshot.data.length<=1000);
+ return snapshot;
+}
 export function normalizeHubTicker(raw,now=Date.now()){
  if(!raw||typeof raw.symbol!=='string'&&typeof raw.s!=='string')return null;
  const pair=raw.symbol||raw.s,symbol=pair.endsWith('USDT')?pair.slice(0,-4):null;
@@ -104,7 +114,7 @@ export function createMarketHubClient({fetchImpl=globalThis.fetch,WebSocketImpl=
  const slot=key=>{
   if(!slots.has(key)){
    const policy=HUB_RESOURCES[key],s={snapshot:null,pending:false,error:null,detail:null,nextAt:0,retryAt:0,failures:0,controller:null,fromCache:false};
-   try{const text=storage?.getItem(cacheKey(key));if(text&&text.length<=policy.maxBytes+300){const cached=JSON.parse(text);valid(cached.schema===1&&cached.url===policy.url&&finite(cached.receivedAt)&&cached.receivedAt<=now()+300000&&now()-cached.receivedAt<=Math.max(7200000,policy.stale*2));s.snapshot=normalizeHubResource(key,cached.body,cached.receivedAt,cached.source??null);s.fromCache=true;if(key==='tickers')s.snapshot.data.forEach(q=>acceptQuote(q,false));}}catch{}
+   try{const text=storage?.getItem(cacheKey(key));if(text&&text.length<=policy.maxBytes+300){const cached=JSON.parse(text);valid(cached.url===policy.url&&finite(cached.receivedAt)&&cached.receivedAt<=now()+300000&&now()-cached.receivedAt<=Math.max(7200000,policy.stale*2));s.snapshot=cached.schema===2&&marketSummaryResources.includes(key)?readMarketSummary(key,cached.summary,now()):cached.schema===1?normalizeHubResource(key,cached.body,cached.receivedAt,cached.source??cached.claimed):null;valid(s.snapshot);s.fromCache=true;if(key==='tickers')s.snapshot.data.forEach(q=>acceptQuote(q,false));}}catch{}
    slots.set(key,s);
   }return slots.get(key);
  };
@@ -129,22 +139,32 @@ export function createMarketHubClient({fetchImpl=globalThis.fetch,WebSocketImpl=
     return;
    }
    const options={credentials:'omit',cache:'no-store',redirect:'error',headers:{Accept:'application/json'},signal:controller.signal};
+   const relayOptions=marketSummaryResources.includes(key)?{...options,headers:{...options.headers,'X-Astarter-View':marketSummaryView}}:options;
    let response,relay=false;
-   try{if(typeof window!=='undefined'&&['global','assets','tickers','categories','exchanges','sentiment'].includes(key)){relay=true;response=await fetchImpl('/api/market-hub?resource='+key,options);}else response=await fetchImpl(policy.url,options);}catch(error){
+   try{if(typeof window!=='undefined'&&['global','assets','tickers','categories','exchanges','sentiment'].includes(key)){relay=true;response=await fetchImpl('/api/market-hub?resource='+key,relayOptions);}else response=await fetchImpl(policy.url,options);}catch(error){
     if(relay||!['global','assets','categories','exchanges'].includes(key)||controller.signal.aborted||!active||epoch!==ownEpoch)throw error;
-    relay=true;response=await fetchImpl('/api/market-hub?resource='+key,options);
+    relay=true;response=await fetchImpl('/api/market-hub?resource='+key,relayOptions);
    }
    if(!active||epoch!==ownEpoch)return;
-   if(relay&&[502,503,504].includes(response.status)&&!hubRetryDelay(response.headers?.get?.('Retry-After'),now())){try{void response.body?.cancel().catch(()=>{});}catch{}response=await fetchImpl('/api/market-hub?resource='+key,options);if(!active||epoch!==ownEpoch)return;}
+   if(relay&&[502,503,504].includes(response.status)&&!hubRetryDelay(response.headers?.get?.('Retry-After'),now())){try{void response.body?.cancel().catch(()=>{});}catch{}response=await fetchImpl('/api/market-hub?resource='+key,relayOptions);if(!active||epoch!==ownEpoch)return;}
    const retry=hubRetryDelay(response.headers?.get?.('Retry-After'),now());if(!response.ok&&retry>0)s.retryAt=now()+retry;
    if(!response.ok){try{void response.body?.cancel().catch(()=>{});}catch{}s.detail='HTTP '+response.status;throw new Error(response.status===429?'RATE_LIMIT':response.status===402?'AUTH_REQUIRED':'FETCH_FAILED');}
    const text=await response.text();if(text.length>policy.maxBytes)throw new Error('INVALID_DATA');
    let body;try{body=JSON.parse(text);}catch{throw new Error('INVALID_DATA');}
-   let receivedAt=now(),source=policy.source;if(relay){valid(body?.schema==='public-market-relay-v1'&&body.resource===key&&finite(body.receivedAt)&&body.receivedAt>0&&body.receivedAt<=now()+300000);receivedAt=body.receivedAt;source=body.source??policy.source;body=body.body;}
-   const snapshot=normalizeHubResource(key,body,receivedAt,source);if(!active||epoch!==ownEpoch)return;
+   const directSource=policy.source;
+   const summary=relay&&body?.schema===marketSummaryView?body:null;
+   let receivedAt=now(),claimed=directSource;
+   if(relay&&!summary){valid(body?.schema==='public-market-relay-v1'&&body.resource===key&&finite(body.receivedAt)&&body.receivedAt>0&&body.receivedAt<=now()+300000);receivedAt=body.receivedAt;claimed=body.source||directSource;body=body.body;}
+   const snapshot=summary?readMarketSummary(key,summary,now()):normalizeHubResource(key,body,receivedAt,claimed);
+   if(!active||epoch!==ownEpoch)return;
    s.snapshot=snapshot;s.fromCache=false;s.error=null;s.detail=null;s.failures=0;s.retryAt=0;s.nextAt=now()+interval;
-   const cacheBody=key==='categories'?body.filter(c=>HUB_CATEGORIES.some(([id])=>id===c.id)):['stablecoins','tvl'].includes(key)?body.slice(-366):body;
-   try{storage?.setItem(cacheKey(key),JSON.stringify({schema:1,url:policy.url,receivedAt:snapshot.receivedAt,source:snapshot.source,body:cacheBody}));}catch{}
+   const cacheBase={url:policy.url,receivedAt:snapshot.receivedAt};
+   try{
+    const cacheBody=summary?{schema:2,summary}:{
+     schema:1,source:snapshot.source,body:key==='categories'?body.filter(c=>HUB_CATEGORIES.some(([id])=>id===c.id)):['stablecoins','tvl'].includes(key)?body.slice(-366):body
+    };
+    storage?.setItem(cacheKey(key),JSON.stringify({...cacheBase,...cacheBody}));
+   }catch{}
    if(key==='tickers')snapshot.data.forEach(q=>acceptQuote(q,true));
   }catch(error){
    if(!active||epoch!==ownEpoch)return;

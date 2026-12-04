@@ -272,7 +272,7 @@ scheduleTick();
 const product=createProduct({getTeamContext:()=>({model:visualModel,running:!paused&&!stopped,reducedMotion:reducedMotion()}),onOpenResearch:symbol=>researchBoard.open(symbol),onResearchStart(){paused=false;stopped=false;needsPaint=true;},workspace:workspaceSim,researchModel:research,onHandoff(item){importedResearch=item;tradingDesk.handoff(item);},desk:tradingDesk,model,async research(market,item){if(tradingDesk.snapshot().state==='running')return '请先暂停当前模拟运行，再发起新的研究。';const symbol=market.split('/')[0];if(researchJobs){researchBoard.open(symbol);return pair('请在研究详情中确认开始研究。','Confirm the research request in its details.');}const error=await workspaceSim.requestResearch(symbol,{title:item?.title||market+' · 补充研究',href:routeSearch()});if(error)return error;paused=false;stopped=false;researchBoard.open(symbol);return null;},resize(){if(document.body.dataset.page==='workbench'){void ensureWorkbench();resumeTick();}workbenchTerminal?.refresh();requestAnimationFrame(()=>globe?.resize());}});
 
 function ensureWorkbench(){
- if(workbenchTerminal)return Promise.resolve();
+ if(workbenchTerminal&&globe)return Promise.resolve();
  if(!workbenchLoading){
   const stage=$('globe');
   stage.setAttribute('aria-busy','true');
@@ -281,18 +281,23 @@ function ensureWorkbench(){
   status.className='workbench-loading-status';
   status.textContent=pair('正在加载工作台…','Loading the workbench…');
   stage.append(status);
-  workbenchLoading=Promise.all([
-   import('./workbench-terminal.mjs?v=20261123v'),
-   workbenchView==='photonic'?import('./photonic-workbench.mjs'):import('./reactor.js')
-  ]).then(([terminal,scene])=>{
-   if(disposed||document.body.dataset.page!=='workbench')return;
+  const isCurrent=()=>!disposed&&document.body.dataset.page==='workbench';
+  const panel=workbenchTerminal?null:import('./workbench-terminal.mjs?v=20261123v').then(terminal=>{
+   if(!isCurrent())return;
+   workbenchTerminal=terminal.createWorkbenchTerminal({research,privateUI,sourcesReady:()=>Boolean(globe),getHandoff:()=>importedResearch,getJobs:()=>visualModel.coordinationJobs,desk:tradingDesk,workspace:workspaceSim,onSelect(id){selected=id;globe?.focus(id,false);needsPaint=true;if(small.matches){document.body.dataset.mobileView='network';window.dispatchEvent(new Event('resize'));}},onOpen:symbol=>researchBoard.open(symbol),onResize(){requestAnimationFrame(()=>{globe?.resize();needsPaint=true;});}});
+  });
+  const optics=globe?null:(workbenchView==='photonic'?import('./photonic-workbench.mjs'):import('./reactor.js')).then(scene=>{
+   if(!isCurrent())return;
    ({createPhotonicWorkbench,createReactor}=scene);
    createScene();
-   workbenchTerminal=terminal.createWorkbenchTerminal({research,privateUI,getHandoff:()=>importedResearch,getJobs:()=>visualModel.coordinationJobs,desk:tradingDesk,workspace:workspaceSim,onSelect(id){selected=id;globe?.focus(id,false);needsPaint=true;if(small.matches){document.body.dataset.mobileView='network';window.dispatchEvent(new Event('resize'));}},onOpen:symbol=>researchBoard.open(symbol),onResize(){requestAnimationFrame(()=>{globe?.resize();needsPaint=true;});}});
    renderRoster();
    renderUI();
+  });
+  workbenchLoading=Promise.all([panel,optics]).then(()=>{
+   status.remove();
   }).catch(error=>{
    console.warn('Workbench resources unavailable',error);
+   if(!status.isConnected)stage.append(status);
    status.textContent=pair('工作台暂未加载。','The workbench could not load.');
    const retry=document.createElement('button');retry.type='button';retry.className='button secondary';
    retry.textContent=pair('重试','Retry');retry.onclick=()=>location.reload();

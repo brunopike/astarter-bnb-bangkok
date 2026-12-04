@@ -37,11 +37,11 @@ test('the data-view shortcut lands on the chart immediately for both keyboard an
   focus(options){calls.push(['focus',options.preventScroll]);},
   scrollIntoView(options){calls.push(['scroll',options.block,options.behavior]);}
  };
- runInNewContext(binding,{chartToggle,chartSuite:{host}});
+ runInNewContext(binding,{chartToggle,chartSuite:{host},update(){calls.push(['update']);}});
  assert.equal(host.tabIndex,-1);
  for(const detail of [0,1]){
   chartToggle.onclick({detail});
-  assert.deepEqual(calls.splice(0),[['focus',true],['scroll','start','instant']]);
+  assert.deepEqual(calls.splice(0),[['update'],['focus',true],['scroll','start','instant']]);
  }
 });
 

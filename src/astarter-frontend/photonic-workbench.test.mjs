@@ -572,7 +572,8 @@ test('explicit demo mode retains fixture values, simulation origins and executio
 test('the optical view reuses Landing components without a triangle or central asset label',()=>{
  const workbench=readFileSync(new URL('./photonic-workbench.mjs',import.meta.url),'utf8').replaceAll('\r\n','\n');
  const marker='/* LANDING_NATIVE_BLOCK_RUNTIME:';
- const authored=workbench.split(marker)[0];
+ const authored=workbench;
+ const renderer=readFileSync(new URL('./photonic-prism.mjs',import.meta.url),'utf8');
  const start=authored.indexOf('  function N() {',authored.indexOf('function createLandingPhotonicBeam('));
  const paintStart=authored.indexOf('    if (v.globalCompositeOperation = T.globalCompositeOperation = "source-over", l.fail >= 0) {',start);
  const paintEnd=authored.indexOf('\n  }\n  function Ze()',paintStart);
@@ -587,8 +588,8 @@ test('the optical view reuses Landing components without a triangle or central a
  paintConflict(ctx,{}, {fail:2},(_ctx,_shape,lane)=>calls.push(['lane',lane]),()=>10,{xa:0,x1:100},1);
  assert.deepEqual(calls,[['lane',2],['dash',2,5],['stroke'],['dash']],'Keep the actual conflicting lane; do not stamp a black patch or cross over it');
  calls.length=0;paintConflict(ctx,{}, {fail:-1},()=>assert.fail('A healthy lane has no conflict overlay'),()=>10,{},1);assert.deepEqual(calls,[]);
- assert.ok(workbench.includes(marker),'Include the extracted original Landing renderer');
- assert.ok(authored.includes('LandingNativeBlock.createBlock('),'Mount the native rectangular glass component');
+ assert.ok(renderer.includes(marker)&&!workbench.includes(marker),'Keep the original renderer in its own module');
+ assert.ok(authored.includes("import('./photonic-prism.mjs').then")&&authored.includes('createPhotonicPrism('),'Mount the native rectangular glass component asynchronously');
  assert.ok(!authored.includes('points="604,78 672,196 536,196"'),'Do not restore the rejected preloader triangle');
  assert.ok(authored.includes("querySelector('.pw-core-subject').textContent=''"),'Keep specific asset names outside the global optical center');
  assert.ok(authored.includes('M300 236 520 300 300 364 80 300Z'),'Reuse the original research art');

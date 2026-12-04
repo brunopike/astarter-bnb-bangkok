@@ -17,7 +17,7 @@ for(const file of ['brain-history.mjs','brain-history-reader.mjs','brain-evidenc
 for(const file of ['brain-evidence/ranked-price-history.json','brain-evidence/daily-markets.json'])allowed.add(file);
 for(const file of ['brain-reasoning-memory.mjs','brain-evidence/decision-cases.json','brain-evidence/market-reactions.json'])allowed.add(file);
 for(const file of ['brain-evidence-stars.mjs','brain-evidence-nodes.mjs','brain-trader-history.mjs','brain-evidence/trader-gains.json','brain-evidence/trader-losses.json','brain-evidence/trader-positions.json','brain-evidence/perp-exits.json','brain-evidence/market-cap-top20.json'])allowed.add(file);
-for(const file of ['assistant-chat-client.mjs','assistant-market-context.mjs','live-market-signals.mjs','live-signal-view.mjs'])allowed.add(file);
+for(const file of ['assistant-chat-client.mjs','assistant-market-context.mjs','live-market-signals.mjs','signal-observation.mjs','live-signal-view.mjs'])allowed.add(file);
 export const isBrainHistoryFile=file=>/^brain-evidence\/(?:archive\/(?:(?:btc|eth|bnb|sol|hype)-\d{4}-\d{2}-\d{2}\.json(?:\.gz)?|(?:summary|manifest)\.json)|tradfi\/[a-z][a-z0-9-]{0,48}\.json)$/.test(file);
 for(const dir of ['brain-evidence/archive','brain-evidence/tradfi']){
   for(const name of await readdir(path.join(root,dir))){
@@ -49,7 +49,7 @@ for(const file of ['trading-chart.mjs','tradingview-widget.mjs','trading-chart-d
 for(const file of ['bot-hub.mjs','bot-hub.css','workbench-optical-header.mjs','workbench-market-analysis.mjs','trade-activity-skyline.mjs','trade-activity-skyline.css','workbench-evidence-summary.mjs'])allowed.add(file);
 for(const file of ['strategy-activity-trend.mjs','strategy-activity-trend.css','statements-data.mjs','statements-view.mjs','statements.mjs','statements.css'])allowed.add(file);
 for(const file of ['bot-runtime.mjs','strategy-bot-views.mjs','strategy-bot-workspace.css','strategy-routing.mjs'])allowed.add(file);
-for(const file of ['related-data.mjs','product-presentation.mjs','photonic-workbench.mjs'])allowed.add(file);
+for(const file of ['related-data.mjs','product-presentation.mjs','photonic-workbench.mjs','photonic-prism.mjs'])allowed.add(file);
 for(const file of ['ai-operator.mjs','ai-operator.css'])allowed.add(file);
 for(const file of ['trading-preview.mjs','trading-preview-view.mjs'])allowed.add(file);
 for(const file of ['market-hub-data.mjs','market-hub.mjs','market-hub.css','market-watchlist.mjs','atlas-feed-master.mjs'])allowed.add(file);

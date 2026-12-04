@@ -1,108 +1,16 @@
-import {CROSS_MARKETS, crossMarketSource, validateCrossSnapshot} from './cross-market-data.mjs';
-import {HUB_SYMBOLS, hubRetryDelay, parseHubRefreshSeconds} from './market-hub-data.mjs';
-import {candleRequest, normalizeKlines} from './trading-chart-data.mjs';
-import {exponentialAverage, wilderSeries} from './workbench-market-analysis.mjs';
+import {HUB_SYMBOLS,hubRetryDelay,parseHubRefreshSeconds} from './market-hub-data.mjs';
+import {signalSourceFor as sourceFor,readSignalObservation,signalProjection} from './signal-observation.mjs';
 
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
 const DAILY_REFRESH = 15 * MINUTE;
 const HANDOFF = 15_000;
 const MANUAL_DEBOUNCE = 3_000;
 const DEFAULT_SYMBOLS = ['BTC', 'ETH', 'SOL', 'SPX', 'NDX', 'XAU', 'DXY', 'US10Y'];
 const MAX_CONCURRENT = 3;
 
-function sourceFor(symbol) {
-  const daily = Object.hasOwn(CROSS_MARKETS, symbol);
-  if (!daily && !HUB_SYMBOLS.includes(symbol)) throw Error('UNSUPPORTED_MARKET');
-  const request = daily
-    ? candleRequest({market: symbol, period: '1D', profileId: 'public-market', venueId: CROSS_MARKETS[symbol].venueId})
-    : candleRequest({market: symbol + '/USDT', period: '1m'});
-  const query = daily
-    ? {resource: 'cross-candles', symbol}
-    : {resource: 'candles', symbol: request.symbol, interval: request.interval};
-  return {symbol, request, daily, resource: query.resource, url: '/api/market-hub?' + new URLSearchParams(query)};
-}
-
-function analyze(source, envelope, at, allowExpiredCloses = false) {
-  const {symbol, daily, resource} = source;
-  const {receivedAt, body} = envelope || {};
-  const request = daily ? {...source.request, ...crossMarketSource(symbol, body?.source)} : source.request;
-  if (envelope?.schema !== 'public-market-relay-v1' || envelope.resource !== resource ||
-      !Number.isSafeInteger(receivedAt) || receivedAt <= 0 || receivedAt > at + 5_000) throw Error('INVALID_SOURCE_DATA');
-  if (at - receivedAt > (daily ? 2 * MINUTE : 30_000)) throw Error('STALE_MARKET');
-  // A candle which finished in transit was still open when the relay sampled it.
-  const cutoff = Math.min(receivedAt, at);
-  let bars, closedAt, validUntil, sessionDate, quoteAsOf, asOfKind;
-  if (daily) {
-    if (body?.receivedAt !== receivedAt) throw Error('INVALID_SOURCE_DATA');
-    validateCrossSnapshot(body, request, cutoff);
-    const gold = symbol === 'XAU';
-    if (body.asOfKind !== (gold ? 'bar-close' : 'quote') ||
-        (gold !== (body.closeTimeBasis === 'source-daily-bound')) ||
-        (gold && (body.quoteAsOf !== body.closedAt || body.session !== 'last-close')) ||
-        !Number.isSafeInteger(body.quoteAsOf) || body.quoteAsOf <= 0 || body.quoteAsOf * 1000 > cutoff ||
-        body.bars.some(bar => bar.time * 1000 > receivedAt + MINUTE)) throw Error('INVALID_SOURCE_DATA');
-    bars = body.bars.filter(bar => bar.closedAt * 1000 <= cutoff);
-    closedAt = body.closedAt * 1000;
-    validUntil = body.validUntil * 1000;
-    sessionDate = body.sessionDate;
-    quoteAsOf = body.quoteAsOf * 1000;
-    asOfKind = body.asOfKind;
-    const sessionStart = bars.at(-1).time * 1000;
-    if (!Number.isSafeInteger(closedAt) || !Number.isSafeInteger(validUntil) ||
-        validUntil > sessionStart + 7 * DAY || quoteAsOf < sessionStart) throw Error('INVALID_SOURCE_DATA');
-    if (at - sessionStart > 7 * DAY) throw Error('STALE_MARKET');
-  } else {
-    const raw = normalizeKlines(body, request);
-    if (raw.at(-1).time * 1000 > receivedAt) throw Error('INVALID_SOURCE_DATA');
-    bars = raw.filter(bar => bar.time * 1000 + MINUTE <= cutoff);
-    if (!bars.length) throw Error('INSUFFICIENT_BARS');
-    closedAt = bars.at(-1).time * 1000 + MINUTE;
-    validUntil = closedAt + MINUTE;
-    asOfKind = 'bar-close';
-  }
-  if (validUntil <= at && (daily || !allowExpiredCloses || at - closedAt >= DAY)) throw Error('STALE_MARKET');
-  if (bars.length < 21) throw Error('INSUFFICIENT_BARS');
-
-  const averages = exponentialAverage(bars, 20);
-  const rsis = wilderSeries(bars, 14).rsi;
-  const count = daily ? 1 : Math.min(6, bars.length - 20);
-  const observations = [];
-  for (let offset = 0; offset < count; offset++) {
-    const index = bars.length - 1 - offset;
-    const last = bars[index];
-    const price = last.close;
-    const momentumPct = (price / bars[index - 5].close - 1) * 100;
-    const ema20 = averages.at(-1 - offset).value;
-    const rsi14 = rsis.at(-1 - offset).value;
-    const baselineVolume = daily ? 0 : bars.slice(index - 20, index).reduce((sum, bar) => sum + bar.volume / 20, 0);
-    const volumeRatio = baselineVolume > 0 ? last.volume / baselineVolume : null;
-    if (![momentumPct, ema20, rsi14].every(Number.isFinite) || (volumeRatio !== null && !Number.isFinite(volumeRatio))) {
-      if (offset === 0) throw Error('INVALID_SOURCE_DATA');
-      continue;
-    }
-    let direction = 'neutral';
-    if (momentumPct > 0 && price > ema20 && rsi14 > 50) direction = 'up';
-    if (momentumPct < 0 && price < ema20 && rsi14 < 50) direction = 'down';
-    const close = daily ? closedAt : last.time * 1000 + MINUTE;
-    observations.push(Object.freeze({
-      id: [symbol, request.period, daily ? sessionDate : close].join(':'),
-      symbol, market: request.market, assetClass: daily ? 'tradfi' : 'crypto', period: request.period,
-      direction, source: daily ? request.source : 'Binance Spot', unit: daily ? request.unit : 'USDT',
-      price, momentumPct, ema20, rsi14, volumeRatio,
-      priceSeries: Object.freeze(bars.slice(index - 19, index + 1).map(bar => bar.close)),
-      closedAt: close, receivedAt, validUntil: daily ? validUntil : close + MINUTE,
-      sessionDate: daily ? sessionDate : new Date(last.time * 1000).toISOString().slice(0, 10),
-      quoteAsOf: daily ? quoteAsOf : close, asOfKind,
-      timezone: daily ? request.timezone : 'UTC', session: daily ? body.session : 'continuous',
-      closeTimeBasis: daily ? body.closeTimeBasis : 'bar-close'
-    }));
-  }
-  return Object.freeze(observations);
-}
-
 // Preserve the validated close window for callers sharing a tab and market source.
 const readings = new WeakMap();
+const observationOptions={credentials:'omit',cache:'no-store',headers:{'X-Astarter-View':signalProjection}};
 function rememberWindow(fetchImpl, window) {
   let bySymbol = readings.get(fetchImpl);
   if (!bySymbol) { bySymbol = new Map(); readings.set(fetchImpl, bySymbol); }
@@ -114,9 +22,9 @@ export async function readLiveSignalWindow(symbol, {fetchImpl = globalThis.fetch
   const at = now(), cached = readings.get(fetchImpl)?.get(symbol), latest = cached?.[0];
   if (latest && latest.receivedAt <= at && at < Math.min(latest.validUntil, latest.receivedAt + DAILY_REFRESH)) return cached;
   const source = sourceFor(symbol);
-  const response = await fetchImpl(source.url, {method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', signal});
+  const response = await fetchImpl(source.url, {...(allowExpiredCloses?{credentials:'omit',cache:'no-store'}:observationOptions),method:'GET',redirect:'error',signal});
   if (!response.ok) throw Error('PUBLIC_SOURCE_UNAVAILABLE');
-  const window = analyze(source, await response.json(), now(), allowExpiredCloses);
+  const window = readSignalObservation(source, await response.json(), now(), allowExpiredCloses);
   signal?.throwIfAborted();
   rememberWindow(fetchImpl, window);
   return window;
@@ -191,7 +99,7 @@ export function createLiveSignalFeed({
     deadline?.unref?.();
     try {
       async function load() {
-        const response = await fetchImpl(slot.url, {method: 'GET', credentials: 'omit', cache: 'no-store', signal});
+        const response = await fetchImpl(slot.url, {...observationOptions,method:'GET',signal});
         signal.throwIfAborted();
         if (!response.ok) {
           const error = Error(response.status === 429 ? 'RATE_LIMITED' : 'PUBLIC_SOURCE_UNAVAILABLE');
@@ -203,7 +111,7 @@ export function createLiveSignalFeed({
         catch { throw Error('INVALID_SOURCE_DATA'); }
         signal.throwIfAborted();
         try {
-          return analyze(slot, envelope, now());
+          return readSignalObservation(slot, envelope, now());
         } catch (error) {
           throw dataErrors.has(error.message) ? error : Error('INVALID_SOURCE_DATA');
         }

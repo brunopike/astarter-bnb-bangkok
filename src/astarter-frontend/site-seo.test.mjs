@@ -82,5 +82,7 @@ test('server prepares the current route styles and Brain poster without requesti
  assert.match(markets,/<link href="\/data-center\.css" rel="stylesheet"/);
  assert.doesNotMatch(brain,/<link href="\/data-center\.css" rel="stylesheet"/);
  assert.match(workbench,/<link href="\/workbench-terminal\.css" rel="stylesheet"/);
+ assert.match(workbench,/rel="modulepreload" href="\/photonic-prism\.mjs" fetchpriority="low"/);
+ assert.doesNotMatch(brain,/rel="modulepreload" href="\/photonic-prism\.mjs"/);
  assert.doesNotMatch(markets,/<link href="\/workbench-terminal\.css" rel="stylesheet"/);
 });

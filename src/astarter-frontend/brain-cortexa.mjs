@@ -47,14 +47,14 @@ function connect(root) {
   const controls=new AbortController();
   const {signal}=controls;
   let measureFrame=0;
-  const reduced=()=>preference.matches || document.documentElement.dataset.reducedMotion==='true';
+  const reduced=()=>new URLSearchParams(location.search).get('motion')==='reduced'||preference.matches || document.documentElement.dataset.reducedMotion==='true';
   const portrait=mountParticlePortrait(space.querySelector('[data-portrait]'));
   let sky=null,skyRequested=false,onscreen=false,pickerOpen=false,atMap=false;
   function syncScene(){
     const state={visible:onscreen && !document.hidden && !pickerOpen && !atMap,reduced:reduced(),light:document.documentElement.dataset.theme==='light'};
     portrait.update(state);
     sky?.update({...state,visible:state.visible && !state.reduced});
-    if(!skyRequested && !document.body.classList.contains('app-loading') && state.visible && !state.reduced && !navigator.connection?.saveData){
+    if(!skyRequested && (!document.body.classList.contains('app-loading')||document.body.hasAttribute('data-brain-visible')) && state.visible && !state.reduced && !navigator.connection?.saveData){
       skyRequested=true;
       import('./brain-particle-dust.mjs').then(({mountParticleDust})=>{
         if(signal.aborted)return;
@@ -67,11 +67,11 @@ function connect(root) {
   const visibility=new IntersectionObserver(entries=>{onscreen=entries.at(-1).isIntersecting;syncScene();});
   visibility.observe(hero);
   const startup=new MutationObserver(()=>{
-    if(document.body.classList.contains('app-loading'))return;
+    if(document.body.classList.contains('app-loading')&&!document.body.hasAttribute('data-brain-visible'))return;
     startup.disconnect();
     syncScene();
   });
-  startup.observe(document.body,{attributes:true,attributeFilter:['class']});
+  startup.observe(document.body,{attributes:true,attributeFilter:['class','data-brain-visible']});
   const theme=new MutationObserver(syncScene);
   theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-reduced-motion']});
   document.addEventListener('visibilitychange',syncScene,{signal});

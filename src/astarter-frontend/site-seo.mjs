@@ -23,6 +23,11 @@ function startupHead(template,page){
    const preloads=brainPreloads.map(([href,as])=>`<link rel="preload" as="${as}" href="${href}" data-brain-preload>`);
    shell=shell.replace('</head>',preloads.join('')+'\n</head>');
   }
+  if(page==='workbench'){
+   const optics=['/workbench-terminal.mjs?v=20261123v','/photonic-workbench.mjs','/photonic-prism.mjs','/node_modules/three/build/three.core.js'];
+   const links=optics.map(href=>`<link rel="modulepreload" href="${href}" fetchpriority="low">`);
+   shell=shell.replace('<script type="module" src="/page-styles.mjs">',links.join('')+'\n<script type="module" src="/page-styles.mjs">');
+  }
   prebuiltHeads.set(page,shell);
  }
  return prebuiltHeads.get(page);

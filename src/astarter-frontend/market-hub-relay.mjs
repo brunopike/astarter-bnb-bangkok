@@ -1,5 +1,6 @@
+import {projectSignalObservation,signalSourceFor,signalProjection} from './signal-observation.mjs';
 import {crossMarketPolicy,normalizeCrossMarket,publicGoldSpotRequest} from './cross-market-data.mjs';
-import {HUB_RESOURCES,normalizeHubResource,hubRetryDelay} from './market-hub-data.mjs';
+import {HUB_RESOURCES,normalizeHubResource,hubRetryDelay,marketSummaryView,marketSummaryResources} from './market-hub-data.mjs';
 import {coinMarketCapRequest} from './market-source-adapters.mjs';
 import {candleRequest,normalizeKlines,CANDLE_PERIODS} from './trading-chart-data.mjs';
 import {normalizeSpotDepth} from './spot-depth-data.mjs';
@@ -58,7 +59,7 @@ function resolveRequest(url,now){
  }
  if(ALLOWED.has(key)&&url.searchParams.size===1){
   const cmc=coinMarketCapRequest(key);
-  const base={key,resource:key,policy:cmc?{...HUB_RESOURCES[key],maxBytes:cmc.maxBytes}:HUB_RESOURCES[key],validate:(body,at)=>normalizeHubResource(key,body,at)};
+  const base={key,resource:key,policy:cmc?{...HUB_RESOURCES[key],maxBytes:cmc.maxBytes}:HUB_RESOURCES[key],validate:(body,at,source)=>normalizeHubResource(key,body,at,source)};
   return cmc?{...base,collectSnapshot:cmc.collectSnapshot}:base;
  }
  if(url.searchParams.size!==2)return null;
@@ -142,9 +143,23 @@ export function createMarketHubRelay({fetchImpl=globalThis.fetch,now=Date.now,se
   if(!slots.has(key)&&DAILY.has(resource))for(const [old,slot] of slots)if(old!==key&&old.startsWith(resource+':')&&!slot.pending)slots.delete(old);
   if(!slots.has(key))slots.set(key,{snapshot:null,pending:null,retryAt:0,status:502,failures:0});
   const s=slots.get(key);
+  const view=req.headers?.['x-astarter-view'];
+  const summaryView=view===marketSummaryView&&marketSummaryResources.includes(resource);
+  let signalSource;
+  if(view===signalProjection&&(resource==='cross-candles'||resource==='candles'&&url.searchParams.get('interval')==='1m')){
+   const symbol=url.searchParams.get('symbol');
+   try{signalSource=signalSourceFor(resource==='candles'?symbol.slice(0,-4):symbol);}catch{}
+  }
   const cacheKey=cache&&policy.cacheKey;
-  const record=snapshot=>{s.snapshot=snapshot;s.retryAt=0;s.status=200;s.failures=0;};
-  const snapshot=()=>send(200,request.project?request.project(s.snapshot,now()):s.snapshot);
+  const record=(snapshot,normalized)=>{s.snapshot=snapshot;s.normalized=normalized;s.signal=null;s.retryAt=0;s.status=200;s.failures=0;};
+  const snapshot=()=>{
+   if(signalSource)return send(200,s.signal??=projectSignalObservation(signalSource,s.snapshot));
+   if(summaryView){
+    const {body,receivedAt,source}=s.snapshot;
+    return send(200,{schema:marketSummaryView,resource,snapshot:s.normalized??=normalizeHubResource(resource,body,receivedAt,source)});
+   }
+   return send(200,request.project?request.project(s.snapshot,now()):s.snapshot);
+  };
   if(s.snapshot&&now()-s.snapshot.receivedAt<policy.interval)return snapshot();
   if(s.retryAt>now())return send(s.status,{error:'PUBLIC_SOURCE_UNAVAILABLE'},{'Retry-After':String(Math.ceil((s.retryAt-now())/1000))});
   if(!s.pending)s.pending=(async()=>{
@@ -204,8 +219,8 @@ export function createMarketHubRelay({fetchImpl=globalThis.fetch,now=Date.now,se
      await request.readArchives(body,load,receivedAt);
      receivedAt=now();
     }
-    request.validate?.(body,receivedAt);
-    record({schema:'public-market-relay-v1',resource,receivedAt,body,...(source?{source}:{})});
+    const normalized=request.validate?.(body,receivedAt,source);
+    record({schema:'public-market-relay-v1',resource,receivedAt,body,...(source?{source:source}:{})},normalized);
     if(cacheKey)await cache.set(cacheKey,s.snapshot,{ttl:policy.interval/1000}).catch(()=>{});
    }catch{
     s.status=s.status===429?429:502;s.failures++;s.retryAt=Math.max(s.retryAt,now()+Math.min(300000,15000*2**Math.min(4,s.failures-1)));

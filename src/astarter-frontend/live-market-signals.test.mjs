@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {CROSS_MARKETS, normalizeCrossMarket} from './cross-market-data.mjs';
 import {createLiveSignalFeed} from './live-market-signals.mjs';
+import {readSignalObservation,signalSourceFor,projectSignalObservation,signalProjection} from './signal-observation.mjs';
+import {createMarketHubRelay} from './market-hub-relay.mjs';
 
 const MINUTE = 60_000, DAY = 86_400_000;
 const START = Date.parse('2026-11-25T15:27:10Z');
@@ -365,4 +367,35 @@ test('a single hanging source times out independently and late body completion c
   await turn();
   assert.equal(h.feed.snapshot().rows[0].price, 131);
   h.feed.dispose();
+});
+
+
+test('server computes identical closed-candle observations and preserves the close window without sending raw bars',async()=>{
+  const at=START, source=signalSourceFor('BTC');
+  const history=crypto(at,Array.from({length:299},(_,i)=>100+i));
+  let upstream=0;
+  const relay=createMarketHubRelay({now:()=>at,fetchImpl:async()=>{upstream++;return new Response(JSON.stringify(history.body));}});
+  const ask=async headers=>{
+    let result;
+    assert.equal(await relay({url:source.url,method:'GET',headers},{
+      writeHead(status){assert.equal(status,200);},end(text){result=text;}
+    }),true);
+    return result;
+  };
+  const [full,reduced]=await Promise.all([ask({}),ask({'x-astarter-view':signalProjection})]);
+  assert.equal(upstream,1);
+  assert.ok(reduced.length<full.length/5);
+  const parsed=JSON.parse(reduced);
+  assert.deepEqual(readSignalObservation(source,parsed,at),readSignalObservation(source,JSON.parse(full),at));
+  assert.equal(parsed.row.price,398);
+  assert.throws(()=>readSignalObservation(source,parsed,parsed.row.validUntil),/STALE_MARKET/);
+  assert.throws(()=>readSignalObservation(signalSourceFor('ETH'),parsed,at),/INVALID_SOURCE_DATA/);
+});
+
+test('server compact cross-market observations preserve original session, attribution and evidence',()=>{
+  for(const symbol of Object.keys(CROSS_MARKETS)){
+    const source=signalSourceFor(symbol), history=daily(symbol,START);
+    assert.deepEqual(readSignalObservation(source,projectSignalObservation(source,history),START),
+      readSignalObservation(source,history,START),symbol);
+  }
 });
