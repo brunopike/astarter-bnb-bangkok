@@ -1,3 +1,5 @@
+import {getProductRoot,mountBrainView} from './brain-entry.mjs';
+import {loadPageStyles} from './page-styles.mjs';
 import {routeHref,routeSearch} from './site-routes.mjs';
 import {syncSiteMeta} from './site-seo-client.mjs';
 import {assistantNavIcon,createDesktopNavigationSelection,createMobileNavigation} from './mobile-navigation.mjs';
@@ -80,7 +82,7 @@ export function createProduct({getTeamContext=()=>null,desk,model,research,resiz
   const label=document.createElement('b');label.textContent=L('隔离本机模拟 · 无真实交易','Isolated local simulation · No live trading');
   const status=document.createElement('div');const showStatus=()=>{status.innerHTML=accessPanel(desk.access(),{compact:true});};showStatus();document.addEventListener('hive:access',showStatus);banner.append(label,status);
  }
- let currentSearch=routeSearch(),assistantReturn='?page=brain',pageAnimation=null,brainModule=null,brainAttempts=0;
+ let currentSearch=routeSearch(),assistantReturn='?page=brain',pageAnimation=null;
  let historyView=readHistoryView(),returningHistory=null,liteMount=null;
  const mobileLabel=item=>item[getLocale()]||item.en;
  const desktopLabel=item=>getLocale()==='en'?({workbench:'LensWave',strategies:'Agents',signals:'Signals',markets:'Data',assistant:'Chat'}[item.home]||item.en):L(item.name,item.en);
@@ -121,7 +123,7 @@ export function createProduct({getTeamContext=()=>null,desk,model,research,resiz
  const mobileNav=document.createElement('nav');mobileNav.className='biz-mobile-nav';mobileNav.setAttribute('data-localized-ui','');mobileNav.setAttribute('data-no-translate','');mobileNav.setAttribute('aria-label',L('手机产品导航','Mobile navigation'));
  document.body.append(mobileNav);
  const mobileNavigation=createMobileNavigation(mobileNav,{items:MOBILE_DOCK,onNavigate:(section,event)=>{if(interceptNavigation(event))openNavigation(section);}});
- const root=document.createElement('main');root.id='product-page';root.className='product-page';root.hidden=true;document.querySelector('.workspace').after(root);
+ const root=getProductRoot();
  const closeInfo=bindInfoPopovers();
  bindSelectValues();
  createNumberInputs();
@@ -610,47 +612,10 @@ export function createProduct({getTeamContext=()=>null,desk,model,research,resiz
    retry.textContent=L('重新加载','Reload');retry.onclick=()=>location.reload();status.append(retry);
   });
  }
- function mountBrainView(locale){
-  const view=document.createElement('astarter-brain');
-  view.dataset.locale=locale;
-  view.dataset.view='cortexa';
-  view.setAttribute('data-localized-ui','');
-  root.replaceChildren(view);
-  if(customElements.get('astarter-brain'))return;
-  const panel=document.createElement('section'),message=document.createElement('span');
-  panel.className='brain-page-status';
-  message.setAttribute('role','status');
-  message.textContent=L('正在加载链上深脑…','Loading Deep Brain…');
-  panel.append(message);
-  view.append(panel);
-  if(!brainModule){
-   const attempt=brainAttempts++;
-   brainModule=(attempt?import('./brain-observatory.mjs?retry='+attempt):import('./brain-observatory.mjs')).catch(error=>{
-    brainModule=null;
-    throw error;
-   });
-  }
-  brainModule.catch(()=>{
-   if(!view.isConnected||page!=='brain')return;
-   panel.classList.add('is-error');
-   message.textContent=L('链上深脑加载失败。','Deep Brain could not load.');
-   const retry=document.createElement('button');
-   retry.type='button';
-   retry.className='p-button';
-   const reload=brainAttempts>1;
-   retry.textContent=reload?L('重新加载页面','Reload page'):L('重试','Retry');
-   retry.onclick=()=>{
-    if(reload){location.reload();return;}
-    root.tabIndex=-1;
-    root.focus({preventScroll:true});
-    mountBrainView(getLocale());
-   };
-   panel.append(retry);
-  });
- }
  function render(){
   if(returningHistory||workspace.privateDrafts?.holdRender())return;
   const previousPage=root.dataset.renderedPage,previousSearch=currentSearch;
+  if(page!==previousPage)loadPageStyles(page);
   renderPage();
   if(previousPage&&(previousPage!==page||previousSearch!==currentSearch))animateNavigation();
  }
@@ -674,7 +639,7 @@ export function createProduct({getTeamContext=()=>null,desk,model,research,resiz
   if(page==='brain'){
    delete root.dataset.layout;
    const locale=getLocale();
-   if(!root.querySelector('astarter-brain')||root.firstElementChild.dataset.locale!==locale)mountBrainView(locale);
+   if(!root.querySelector('astarter-brain')||root.firstElementChild.dataset.locale!==locale)mountBrainView(root,locale);
    ensureMascot();return;
   }
   if(work){

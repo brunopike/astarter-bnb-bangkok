@@ -3,15 +3,13 @@ import mergeBlockEvidence from './brain-evidence/BLOCK-15537394-AT-MERGE@1.json'
 import {mountResearchArchives} from './brain-research-archives.mjs';
 import {mountTradfiArchive} from './brain-tradfi-archive.mjs';
 import {mountBlockArchive} from './brain-raw-archive.mjs';
-import {mountMemory} from './brain-memory.mjs';
 import {notes as mergeNotes,directions,detailEdges} from './brain-case-notes.mjs';
-import {escapeUI} from './product-experience.mjs';
-import {uiGlyph} from './product-composition.mjs';
+import {escapeUI,uiGlyph} from './ui-primitives.mjs';
 import {cortexaView} from './brain-cortexa.mjs';
 import {brainChainName} from './brain-research-scope.mjs';
 import replay from './brain-merge-case.json' with {type:'json'};
 import {mountThinking} from './brain-thinking.mjs';
-import {createHalftoneFace} from './workbench-optical-header.mjs';
+import {createHalftoneFace} from './optical-face.mjs';
 import {tokenIcon} from './brand-icons.mjs';
 import {candlestickChart,sparkline} from './product-charts.mjs';
 import snapshotCandles from './brain-evidence/COINBASE-ETH-USD-0644@1.json' with {type:'json'};
@@ -91,7 +89,37 @@ class AstarterBrain extends HTMLElement {
     const sections={brainLayerTitle:layers[1].title,thinkingSection,executionSection,nodeButtons,zoomButtons,noteTabs,reader,legend,t,en};
     root.innerHTML=`<link rel="stylesheet" href="/brain-observatory.css"><link rel="stylesheet" href="/brain-proof.css"><article class="brain-board ct-board">${cortexaView.markup(sections)}<section class="mem-section" tabindex="-1"></section><section class="br-proof" aria-labelledby="br-proof-title"></section><section class="br-proof br-backtest br-layer" id="backtest-review" aria-labelledby="br-backtest-title"></section><section class="br-proof br-learning br-layer" id="agent-learning" aria-labelledby="br-learning-title"></section></article>`;
     const q=s=>root.querySelector(s), all=s=>[...root.querySelectorAll(s)];
-    const proof=mountProofView(q('.br-proof'),q('#backtest-review'),q('#agent-learning'),en);
+    this.heroReady=new Promise(resolve=>{
+      const started=performance.now();
+      const inspect=()=>{
+        if(!root.isConnected||performance.now()-started>1800){resolve(false);return;}
+        const styles=[...root.querySelectorAll('link[href="/brain-observatory.css"],link[href="/brain-cortexa.css"]')];
+        if(styles.every(link=>link.sheet)&&root.querySelector('[data-portrait]')?.getBoundingClientRect().width>0){
+          requestAnimationFrame(()=>resolve(true));
+        }else requestAnimationFrame(inspect);
+      };
+      requestAnimationFrame(inspect);
+    });
+    const proofHost=q('.br-proof'),backtest=q('#backtest-review'),learning=q('#agent-learning'),memoryHost=q('.mem-section');
+    let disposed=false,proofLoading,memoryLoading,memoryModule;
+    function openProof(){
+      if(root.proofView)return Promise.resolve(root.proofView);
+      proofLoading??=import('./brain-proof-view.mjs').then(({mountProofView})=>{
+        if(disposed)return null;
+        const proof=root.proofView=mountProofView(proofHost,backtest,learning,en);
+        proof.setScope(selection.key,selection.asset?.symbol);
+        return proof;
+      }).catch(error=>{
+        proofLoading=null;
+        console.warn('Decision proof could not load',error);
+        return null;
+      });
+      return proofLoading;
+    }
+    for(const link of all('[data-proof-stage]'))link.onclick=async()=>{
+      const proof=await openProof();
+      proof?.focusStage(link.dataset.proofStage);
+    };
     const faces=all('.lw-dot-face').map((el,i)=>createHalftoneFace(el,i===0));
     for(const domain of directions) q('.brain-board').style.setProperty('--brain-'+domain.key,domain.color);
     const markers=all('[data-node]'), tabs=q('.note-tabs'), related=q('.related');
@@ -400,20 +428,14 @@ class AstarterBrain extends HTMLElement {
     const scrollTo=el=>el.scrollIntoView({behavior:prefersLess()?'instant':'smooth',block:'start'});
     let memory,thinking;
     function mountWorkspace(playback){
-      proof.setScope(selection.key,selection.asset?.symbol);
       thinking?.dispose();
+      root.proofView?.setScope(selection.key,selection.asset?.symbol);
       const scope=selection?.research;
       lastPhase=-1;
       delete board.dataset.status;
       marketSection.classList.toggle('ct-scope-market',Boolean(scope));
       if(scope)renderScopeMarket(scope);else {delete marketSection.dataset.kind;marketSection.innerHTML=archiveMarket;}
-      if(!memory?.refreshSnapshot(scope?.memory)){
-        memory?.dispose();
-        memory=mountMemory(q('.mem-section'),{en,pinnedFile,files,researchScope:scope?.memory,getNodes:()=>notes,
-          onOpenNode:index=>{graph.openNode(index);scrollTo(q('.ct-hero'));},onBack:()=>{
-          scrollTo(q('.ct-hero'));q('[data-lens-toggle]').focus({preventScroll:true});
-        }});
-      }
+      if(memoryModule)syncMemory();
       thinking=mountThinking(q('[data-thinking]'),{en,reduced:prefersLess(),tape:scope?.tape,playback,onPhaseChange:scope?(phase,active)=>{
         board.dataset.phase=String(phase);board.dataset.playing=String(active);graph.setState(selected,active);
       }:paintPhase});
@@ -450,11 +472,53 @@ class AstarterBrain extends HTMLElement {
       else if(activeRelated)q(`[data-related="${activeRelated}"]`)?.focus({preventScroll:true});
     }
     mountWorkspace();
+    function syncMemory(){
+      const scope=selection?.research;
+      if(!memory?.refreshSnapshot(scope?.memory)){
+        memory?.dispose();
+        memory=memoryModule.mountMemory(memoryHost,{en,pinnedFile,files,researchScope:scope?.memory,getNodes:()=>notes,
+          onOpenNode:index=>{graph.openNode(index);scrollTo(q('.ct-hero'));},onBack:()=>{
+          scrollTo(q('.ct-hero'));q('[data-lens-toggle]').focus({preventScroll:true});
+        }});
+      }
+    }
+    function loadMemory(){
+      memoryLoading??=import('./brain-memory.mjs').then(module=>{
+        if(disposed)return;
+        memoryModule=module;
+        syncMemory();
+      }).catch(error=>{
+        memoryLoading=null;
+        console.warn('Agent memory could not load',error);
+      });
+      return memoryLoading;
+    }
+    const lowerSections=new IntersectionObserver(entries=>{
+      for(const entry of entries){
+        if(!entry.isIntersecting)continue;
+        lowerSections.unobserve(entry.target);
+        if(entry.target===memoryHost)void loadMemory();
+        else void openProof();
+      }
+    },{rootMargin:'200px'});
+    void root.heroReady.then(()=>{
+      if(disposed)return;
+      lowerSections.observe(memoryHost);
+      lowerSections.observe(proofHost);
+    });
+    const linkedSection=location.hash.slice(1);
+    if(linkedSection==='backtest-review'||linkedSection==='agent-learning'){
+      void openProof().then(()=>{if(!disposed&&location.hash==='#'+linkedSection)document.getElementById(linkedSection)?.scrollIntoView();});
+    }
     function showMemory(section){section.focus({preventScroll:true});scrollTo(section);}
     const disposeScene=cortexaView.connect(root);
     const disposePicker=cortexaView.bindSelection(root,selection,updateSelection);
-    q('[data-return]').onclick=()=>{thinking.seek(4);showMemory(memory.selectReview());};
-    this.controller=()=>{window.removeEventListener('hashchange',openLinkedArchive);disposeResearchArchives();disposeMarkets();blockArchive.dispose();proof.dispose();disposePicker();disposeScene();thinking.dispose();memory.dispose();graph.dispose();faces.forEach(f=>f.dispose());};
+    q('[data-return]').onclick=async()=>{
+      thinking.seek(4);
+      await loadMemory();
+      if(memory&&!disposed)showMemory(memory.selectReview());
+    };
+    this.controller=()=>{root.proofView?.dispose();root.proofView=null;disposed=true;lowerSections.disconnect();window.removeEventListener('hashchange',openLinkedArchive);disposeResearchArchives();disposeMarkets();blockArchive.dispose();disposePicker();disposeScene();thinking.dispose();memory?.dispose();graph.dispose();faces.forEach(f=>f.dispose());};
     showZoom(1);showNote(0);
   }
   disconnectedCallback(){this.controller?.();this.controller=null;}

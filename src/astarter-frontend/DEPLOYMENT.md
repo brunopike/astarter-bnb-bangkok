@@ -14,6 +14,14 @@ Check the Vercel deployment's Ready status, `/release.json` commit, core page ro
 
 Preview branches retain Vercel deployment protection. This application deployment is noindex; that is crawler guidance, not access control. Source is private, while production frontend assets are publicly downloadable.
 
+## Page loading
+
+Use `index.html` for common styles and declare page-specific styles there with `data-style-href` and `data-style-pages`. The HTTP entry prepares each route's stylesheet links and Brain asset preloads before sending the HTML. The same declarations work on static hosts and on client navigation through `page-styles.mjs`.
+
+Add page-only JavaScript behind a dynamic import at the page's mounting point. Keep components outside the first view behind an intersection observer or their opening action. Share presentation primitives through `ui-primitives.mjs` so a button icon or an escaped label can load independently of the trading and locale code.
+
+Before release, test an empty-cache navigation and a click through the new page or dialog at phone and desktop widths. For Brain, verify that the asset selector and archives work during startup, and open the proof, backtest and memory sections after scrolling.
+
 ## Deployment boundary
 
 The frontend and public, read-only market relay deploy together. Local paper trading remains simulation-only. This release does not enable real trading or charging.

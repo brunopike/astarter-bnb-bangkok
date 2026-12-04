@@ -1,8 +1,8 @@
 import {mountCortexaGraph,maxZoom} from './brain-cortexa-graph.mjs';
 import {mountParticlePortrait} from './brain-particle-portrait.mjs';
-import {uiGlyph} from './product-composition.mjs';
-import {opticalFace} from './workbench-optical-header.mjs';
-import {watchAssetIcon} from './market-watchlist.mjs';
+import {uiGlyph} from './ui-primitives.mjs';
+import {opticalFace} from './optical-face.mjs';
+import {watchAssetIcon} from './market-watch-assets.mjs';
 import {brainCatalog,savedBrainRanking,brainAssetKey,readSavedBrainAsset,preferBrainEvidence,refreshBrainAsset,refreshBrainCatalog} from './brain-asset-data.mjs';
 import {createResearchScope,brainChainName} from './brain-research-scope.mjs';
 import {searchTradfiAssets} from './brain-tradfi-assets.mjs';
@@ -54,7 +54,7 @@ function connect(root) {
     const state={visible:onscreen && !document.hidden && !pickerOpen && !atMap,reduced:reduced(),light:document.documentElement.dataset.theme==='light'};
     portrait.update(state);
     sky?.update({...state,visible:state.visible && !state.reduced});
-    if(!skyRequested && state.visible && !state.reduced && !navigator.connection?.saveData){
+    if(!skyRequested && !document.body.classList.contains('app-loading') && state.visible && !state.reduced && !navigator.connection?.saveData){
       skyRequested=true;
       import('./brain-particle-dust.mjs').then(({mountParticleDust})=>{
         if(signal.aborted)return;
@@ -66,6 +66,12 @@ function connect(root) {
   }
   const visibility=new IntersectionObserver(entries=>{onscreen=entries.at(-1).isIntersecting;syncScene();});
   visibility.observe(hero);
+  const startup=new MutationObserver(()=>{
+    if(document.body.classList.contains('app-loading'))return;
+    startup.disconnect();
+    syncScene();
+  });
+  startup.observe(document.body,{attributes:true,attributeFilter:['class']});
   const theme=new MutationObserver(syncScene);
   theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-reduced-motion']});
   document.addEventListener('visibilitychange',syncScene,{signal});
@@ -113,7 +119,7 @@ function connect(root) {
   measure();
   return ()=>{
     controls.abort();
-    visibility.disconnect();theme.disconnect();portrait.dispose();sky?.dispose();
+    visibility.disconnect();startup.disconnect();theme.disconnect();portrait.dispose();sky?.dispose();
     size.disconnect();
     cancelAnimationFrame(measureFrame);
   };

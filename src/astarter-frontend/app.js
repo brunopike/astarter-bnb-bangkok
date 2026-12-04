@@ -1,8 +1,9 @@
+import {createReactorPanels} from './reactor-panels.js';
+import {initialPageStyles} from './page-styles.mjs';
 import {routeSearch} from './site-routes.mjs';
 import {walletBalance} from './wallet-balance.mjs';
 import {initLocale,localeReady,pair} from './locale.mjs';
 import {uiGlyph} from './product-composition.mjs';
-import {createWorkbenchTerminal} from './workbench-terminal.mjs?v=20261123v';
 import {BusinessMotion,researchMotionJobs,mergeMotionJobs} from './business-motion.mjs';
 import {MembershipAccount} from './membership-account.mjs';
 import {WorkspaceSim} from './workspace-sim.mjs';
@@ -13,18 +14,17 @@ import {createResearchJobCoordinator} from './research-job-coordinator.mjs';
 import {createPrivateUIController} from './private-ui-controller.mjs';
 import {createPrivateDraftEditor} from './private-draft-editor.mjs';
 import {DATA_PAGES} from './data-center-fixtures.mjs';
-import {createProduct} from './product.js?v=20261126a';
+import {createProduct} from './product.js';
 import {armSources,tickSources,queueSource} from './product-data.mjs';
 import {coordinationForRole} from './coordination.mjs';
-import {createTradingDesk} from './trading-desk.js?v=20261123z';
+import {createTradingDesk} from './trading-desk.js';
 import {createResearchDesk} from './research-desk.js';
 import { researchSnapshot } from './research-state.mjs';
 import { evidenceProcess, evidenceRoleState, evidenceRoleOutput } from './evidence-process.mjs';
 import { Simulation, ROLES, GROUPS, SCENARIOS } from './simulation.mjs';
-import {createPhotonicWorkbench} from './photonic-workbench.mjs';
-import {createReactorPanels} from './reactor-panels.js';
 
-await localeReady;
+
+await Promise.all([localeReady,initialPageStyles]);
 const $=id=>document.getElementById(id);
 const time=seconds=>`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(Math.floor(seconds%60)).padStart(2,'0')}`;
 const stateNames={idle:'本轮未调用',queued:'等待交接',running:'处理中',done:'已完成',cancelled:'已中止'};
@@ -34,7 +34,6 @@ const defaults={scenario:'liquidity',market:'BTC/USDT',cycles:1};
 const visualDefaults={intensity:1.8,pointScale:1.6,labels:true,paths:true,focus:false,brickStyle:'outline'};
 const sceneMode='reactor';
 const workbenchView='photonic';
-const createReactor=workbenchView==='photonic'?null:(await import('./reactor.js')).createReactor;
 document.body.dataset.workbenchView=workbenchView;
 const fixtureId=new URLSearchParams(location.search).get('localSim');
 const {LocalSimClient,localSimFixture,localSimStorage}=fixtureId===null?{}:await import('./local-sim-client.mjs');
@@ -48,6 +47,7 @@ const demoResearch=new URLSearchParams(location.search).get('research')==='demo'
 const research=demoResearch?new MultiResearch():new MarketResearch();
 document.body.dataset.researchMode=demoResearch?'demo':'live_readonly';
 let privateUI=null,privateDrafts=null,lastPrivateIdentity=null,lastInboxResearch=null,workbenchTerminal,researchBoard,needsPaint=true;
+let createPhotonicWorkbench,createReactor,workbenchLoading;
 const researchJobs=demoResearch?null:createResearchJobCoordinator({onChange(_symbol,value){needsPaint=true;if(value?.status==='complete'&&value.requestId!==lastInboxResearch){lastInboxResearch=value.requestId;privateUI?.researchCompleted();}}});
 researchJobs?.bind(document,{keepActive:()=>document.body.dataset.page==='workbench',onDraft:input=>{if(privateUI?.snapshot().workspace.canLoad)void privateUI.loadWorkspace();product.openPrivateDraft(input);},authenticate:()=>{if(window.dispatchEvent(new Event('astarter:authenticate-wallet',{cancelable:true})))document.querySelector('.header-wallet .wallet-login')?.click();}});
 window.addEventListener('astarter:identity',event=>{walletBalance.setIdentity(event.detail);lastPrivateIdentity=event.detail;researchJobs?.setIdentity(event.detail);privateUI?.setIdentity(event.detail);privateDrafts?.setIdentity(event.detail);});
@@ -79,11 +79,14 @@ const businessMotion=new BusinessMotion();let businessJobs=[];
 const visualModel={key:'liquidity',epoch:1,runId:'multi-research',elapsed:0,cycle:0,completed:false,events:[],flows:[],config:{actors:Array.from({length:18},(_,i)=>i)},coordinationJobs:[],visualRoles:[],multiResearch:research};
 let importedResearch=workspaceSim.s.trade?.session?{market:workspaceSim.s.trade.session.market,revision:workspaceSim.s.trade.session.researchRevision}:null;
 const model=new Simulation(active.scenario);model.reset(active.scenario,active.cycles);armSources(model);
-let paused=reducedMotion(),stopped=false,speed=1,selected=4,globe,lastEvent='',uiElapsed=0,frame=0,previousTime=0,disposed=false,version=1;
+let paused=reducedMotion(),stopped=false,speed=1,selected=4,globe,lastEvent='',uiElapsed=0,frame=0,backgroundTick=0,previousTime=0,disposed=false,version=1;
 let visual={...visualDefaults},ambientPaused=false;
 const ambientActive=()=>false;
 const roster=new Map();
-const reactorPanels=createReactorPanels({onSelect:selectRole,onOpen:()=>researchBoard?.open(research.core?.symbol||'ETH'),onRole:id=>researchBoard?.openRole(id),onSource:id=>researchBoard?.openSource(id)});
+const reactorPanels=createReactorPanels({
+ onSelect:selectRole,onOpen:()=>researchBoard?.open(research.core?.symbol||'ETH'),
+ onRole:id=>researchBoard?.openRole(id),onSource:id=>researchBoard?.openSource(id)
+});
 const researchDesk=createResearchDesk({model,market:()=>active.market,notice,onWork(){ambientPaused=false;renderRoster();stopped=false;paused=reducedMotion();previousTime=performance.now();needsPaint=true;},onChange(){needsPaint=true;renderUI();}});
 const localSim=fixtureId?new LocalSimClient({fixtureId,storage:scopedStore}):null;
 if(localSim)await localSim.refresh();
@@ -104,11 +107,11 @@ const researchHelp=document.createElement('div');researchHelp.className='multi-c
 
 function dirty(){return draft.scenario!==active.scenario||draft.market!==active.market||draft.cycles!==active.cycles;}
 function notice(text,error=false){$('operation-notice').textContent=text;$('operation-notice').dataset.kind=error?'error':'normal';$('announcement').textContent=text;}
-function selectRole(index,orient=true){selected=index;workbenchTerminal?.focusRole(index);globe?.focus(index,orient);needsPaint=true;renderUI();if(sceneMode==='reactor'&&small.matches&&document.body.dataset.mobileView==='network')reactorPanels.openRole(index);}
+function selectRole(index,orient=true){selected=index;workbenchTerminal?.focusRole(index);globe?.focus(index,orient);needsPaint=true;renderUI();if(sceneMode==='reactor'&&small.matches&&document.body.dataset.mobileView==='network')reactorPanels?.openRole(index);}
 function createScene(){globe?.dispose();for(const key of ['pool','picked','assembled','modules','branches','revision','revisionModule','revisionStage','swaps','generations','process','streams','agents','strands','motionTime','collecting','carrying'])delete $('globe').dataset[key];$('agent-labels').replaceChildren();globe=workbenchView==='photonic'?createPhotonicWorkbench($('globe'),$('agent-labels'),{reducedMotion:reducedMotion(),getContext:()=>{
  const context=workbenchTerminal?.context();if(!context)return context;
  return {...context,researchJob:context.focus.task?researchJobs?.snapshot(context.focus.task.symbol):null,researchIdentity:lastPrivateIdentity};
-},onSelectSymbol:symbol=>workbenchTerminal?.selectSymbol(symbol),onOpen:symbol=>researchBoard?.open(symbol)}):createReactor($('globe'),$('agent-labels'),{onSelect:selectRole,reducedMotion:reducedMotion()});globe.focus(selected,false);globe.setRotate($('auto-rotate').checked&&!reducedMotion());globe.setVisual(visual);const staticView=document.body.dataset.renderer!=='webgl';for(const id of ['brick-style','restore-bricks','zoom-in','zoom-out','reset-camera','auto-rotate','show-labels','show-paths','intensity','point-scale','view-network','view-flow'])$(id).disabled=staticView;if(staticView)for(const e of document.querySelectorAll('.interaction-hint span'))e.textContent=sceneMode==='bricks'?'静态组合示意':sceneMode==='field'?'静态流场示意':'静态支路示意';needsPaint=true;}
+},onSelectSymbol:symbol=>workbenchTerminal?.selectSymbol(symbol),onOpen:symbol=>researchBoard?.open(symbol)}):createReactor($('globe'),$('agent-labels'),{onSelect:selectRole,reducedMotion:reducedMotion()});globe?.focus(selected,false);globe?.setRotate($('auto-rotate').checked&&!reducedMotion());globe?.setVisual(visual);const staticView=document.body.dataset.renderer!=='webgl';for(const id of ['brick-style','restore-bricks','zoom-in','zoom-out','reset-camera','auto-rotate','show-labels','show-paths','intensity','point-scale','view-network','view-flow'])$(id).disabled=staticView;if(staticView)for(const e of document.querySelectorAll('.interaction-hint span'))e.textContent=sceneMode==='bricks'?'静态组合示意':sceneMode==='field'?'静态流场示意':'静态支路示意';needsPaint=true;}
 function syncSceneUI(){
  if(sceneMode==='reactor'){visual={...visualDefaults};speed=1;$('auto-rotate').checked=false;$('pane-run').hidden=false;$('pane-visual').hidden=true;}
  const brick=sceneMode==='bricks',field=sceneMode==='field',reactor=sceneMode==='reactor';document.body.dataset.scene=sceneMode;$('agent-labels').setAttribute('aria-hidden',String(!reactor));$('stage-title').textContent=reactor?'AI 协作台':brick?'策略构筑':field?'策略织构':'策略脉络';document.querySelector('.network-stage').setAttribute('aria-label',reactor?(workbenchView==='photonic'?'多源信息通过棱镜比对并分流到研究结论':'白色协作核心、彩色流线与 Agent 动向'):brick?'信号摘选与策略积木构筑':field?'从流动纤维中摘选并形成策略织构':'可交互的立体 Agent 线网球体');
@@ -144,7 +147,7 @@ function renderUI(){
    researchBoard.update();return;
   }
   renderMotionActivity();
-  if(sceneMode==='reactor'&&workbenchView==='agents'&&!document.hidden&&(!document.body.dataset.page||document.body.dataset.page==='workbench'))reactorPanels.update(visualModel,active.market,{stopped:false,selected});
+  if(sceneMode==='reactor'&&workbenchView==='agents'&&!document.hidden&&(!document.body.dataset.page||document.body.dataset.page==='workbench'))reactorPanels?.update(visualModel,active.market,{stopped:false,selected});
   $('clock').textContent=time(model.elapsed);$('participant-count').textContent=String(model.config.actors.length).padStart(2,'0');$('handoff-count').textContent=String(model.handoffs).padStart(2,'0');
   $('running-count').textContent=String(model.config.actors.filter(i=>roleState(i)==='running').length).padStart(2,'0');$('done-count').textContent=String(model.config.actors.filter(i=>roleState(i)==='done').length).padStart(2,'0');
   $('cycle-progress').textContent=`${String(Math.floor(model.progress*100)).padStart(2,'0')}%`;$('progress-fill').style.width=`${model.progress*100}%`;
@@ -198,7 +201,7 @@ function renderUI(){
   researchBoard.update();
   const fps=globe?.fps;$('performance').textContent=fps===null?'STATIC':paused&&!ambientActive()?'PAUSED':`${fps||'—'} FPS`;$('renderer-state').textContent=document.body.dataset.renderer==='webgl'?'WEBGL':'STATIC';document.body.dataset.fps=String(fps||0);document.body.dataset.drawCalls=String(globe?.drawCalls||0);$('event-list').innerHTML=research.events.slice(0,5).map(e=>`<li class="event-row"><span class="event-time">${time(e.at)}</span><span class="event-message"><strong>${research.groups[research.task(e.symbol)?.group]?.label||'共享'}</strong>${e.text}</span></li>`).join('');
 }
-function startRun(config){ambientPaused=false;active={...config,cycles:sceneMode==='reactor'?1:config.cycles};if(sceneMode==='reactor'){draft={...active};$('cycle-limit').value='1';}researchDesk.reset();model.reset(active.scenario,active.cycles);armSources(model);stopped=false;paused=reducedMotion();selected=active.scenario==='liquidity'?4:12;lastEvent='';$('event-list').replaceChildren();renderRoster();globe.focus(selected,false);globe.reset();needsPaint=true;previousTime=performance.now();renderUI();}
+function startRun(config){ambientPaused=false;active={...config,cycles:sceneMode==='reactor'?1:config.cycles};if(sceneMode==='reactor'){draft={...active};$('cycle-limit').value='1';}researchDesk.reset();model.reset(active.scenario,active.cycles);armSources(model);stopped=false;paused=reducedMotion();selected=active.scenario==='liquidity'?4:12;lastEvent='';$('event-list').replaceChildren();renderRoster();globe?.focus(selected,false);globe?.reset();needsPaint=true;previousTime=performance.now();renderUI();}
 function updateDraft(){draft={scenario:$('scenario').value,market:$('market').value,cycles:sceneMode==='reactor'?1:Number($('cycle-limit').value)};$('save-note').textContent='配置尚未应用；应用时开启新的演示运行。';renderUI();}
 for(const id of ['scenario','market','cycle-limit'])$(id).addEventListener('change',updateDraft);
 $('save-draft').addEventListener('click',()=>{try{const text=JSON.stringify(draft);localStorage.setItem(storageKey,text);if(localStorage.getItem(storageKey)!==text)throw Error('readback');$('save-note').textContent=dirty()?'草稿已保存在本浏览器，应用后生效。':'草稿已保存，与当前运行配置一致。';notice('配置草稿已保存；当前运行参数保持原值。');}catch{notice('草稿未能保存，请保留当前页面后重试。',true);}});
@@ -220,37 +223,95 @@ $('download-export').addEventListener('click',()=>$('export-feedback').textConte
 
 function chooseConsole(tab){for(const key of ['run','visual']){$(`tab-${key}`).setAttribute('aria-selected',String(key===tab));$(`pane-${key}`).hidden=key!==tab;}}
 for(const key of ['run','visual']){$(`tab-${key}`).addEventListener('click',()=>chooseConsole(key));$(`tab-${key}`).addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();const next=key==='run'?'visual':'run';chooseConsole(next);$(`tab-${next}`).focus();}});}
-function updateVisual(){visual={...visual,intensity:Number($('intensity').value),pointScale:Number($('point-scale').value),labels:$('show-labels').checked,paths:$('show-paths').checked,brickStyle:$('brick-style').value};$('intensity-value').textContent=`${visual.intensity.toFixed(1)}×`;$('point-value').textContent=`${visual.pointScale.toFixed(1)}×`;globe.setVisual(visual);needsPaint=true;}
+function updateVisual(){visual={...visual,intensity:Number($('intensity').value),pointScale:Number($('point-scale').value),labels:$('show-labels').checked,paths:$('show-paths').checked,brickStyle:$('brick-style').value};$('intensity-value').textContent=`${visual.intensity.toFixed(1)}×`;$('point-value').textContent=`${visual.pointScale.toFixed(1)}×`;globe?.setVisual(visual);needsPaint=true;}
 for(const id of ['intensity','point-scale','show-labels','show-paths','brick-style'])$(id).addEventListener('input',updateVisual);
-$('speed').addEventListener('change',e=>speed=Number(e.target.value));$('auto-rotate').addEventListener('change',e=>globe.setRotate(e.target.checked&&!reducedMotion()));
-function setView(focus){visual.focus=focus;globe.setVisual(visual);needsPaint=true;for(const [id,state]of [['view-network',!focus],['view-flow',focus]]){$(id).classList.toggle('active',state);$(id).setAttribute('aria-pressed',String(state));}}
+$('speed').addEventListener('change',e=>speed=Number(e.target.value));$('auto-rotate').addEventListener('change',e=>globe?.setRotate(e.target.checked&&!reducedMotion()));
+function setView(focus){visual.focus=focus;globe?.setVisual(visual);needsPaint=true;for(const [id,state]of [['view-network',!focus],['view-flow',focus]]){$(id).classList.toggle('active',state);$(id).setAttribute('aria-pressed',String(state));}}
 $('view-network').addEventListener('click',()=>setView(false));$('view-flow').addEventListener('click',()=>setView(true));
-$('reset-visual').addEventListener('click',()=>{visual={...visualDefaults};$('intensity').value='1.8';$('point-scale').value='1.6';$('brick-style').value='outline';$('show-labels').checked=true;$('show-paths').checked=true;$('auto-rotate').checked=false;$('speed').value='1';speed=1;setView(false);updateVisual();globe.setRotate(false);notice('动效参数已恢复默认。');});
-$('restore-bricks').addEventListener('click',()=>{globe.restore?.();needsPaint=true;notice('已恢复策略全景，演示进度保持原位。');});
-$('mobile-play').addEventListener('click',()=>$('play-pause').click());$('reset-camera').addEventListener('click',()=>globe.reset());$('zoom-in').addEventListener('click',()=>globe.zoom(.87));$('zoom-out').addEventListener('click',()=>globe.zoom(1.15));
-for(const button of document.querySelectorAll('[data-mobile-pane]'))button.addEventListener('click',()=>{document.body.dataset.mobileView=button.dataset.mobilePane;for(const b of document.querySelectorAll('[data-mobile-pane]')){const active=b===button;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));}needsPaint=true;if(document.body.dataset.page==='workbench')workbenchTerminal?.refresh();requestAnimationFrame(()=>globe.resize());});
+$('reset-visual').addEventListener('click',()=>{visual={...visualDefaults};$('intensity').value='1.8';$('point-scale').value='1.6';$('brick-style').value='outline';$('show-labels').checked=true;$('show-paths').checked=true;$('auto-rotate').checked=false;$('speed').value='1';speed=1;setView(false);updateVisual();globe?.setRotate(false);notice('动效参数已恢复默认。');});
+$('restore-bricks').addEventListener('click',()=>{globe?.restore?.();needsPaint=true;notice('已恢复策略全景，演示进度保持原位。');});
+$('mobile-play').addEventListener('click',()=>$('play-pause').click());$('reset-camera').addEventListener('click',()=>globe?.reset());$('zoom-in').addEventListener('click',()=>globe?.zoom(.87));$('zoom-out').addEventListener('click',()=>globe?.zoom(1.15));
+for(const button of document.querySelectorAll('[data-mobile-pane]'))button.addEventListener('click',()=>{document.body.dataset.mobileView=button.dataset.mobilePane;for(const b of document.querySelectorAll('[data-mobile-pane]')){const active=b===button;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));}needsPaint=true;if(document.body.dataset.page==='workbench')workbenchTerminal?.refresh();requestAnimationFrame(()=>globe?.resize());});
 function syncTheme(){const theme=document.documentElement.dataset.theme;for(const button of document.querySelectorAll('[data-theme-choice]'))button.setAttribute('aria-pressed',String(button.dataset.themeChoice===theme));document.querySelector('meta[name=theme-color]').content=theme==='dark'?'#100e0b':'#f6f3ee';}
 for(const button of document.querySelectorAll('[data-theme-choice]'))button.addEventListener('click',()=>{const theme=button.dataset.themeChoice;document.documentElement.dataset.theme=theme;try{localStorage.setItem('hive-motion-theme',theme);}catch{/* Theme remains usable without storage. */}syncTheme();globe.setTheme();needsPaint=true;});
 syncTheme();
-small.addEventListener('change',()=>{needsPaint=true;requestAnimationFrame(()=>globe.resize());});
-media.addEventListener('change',()=>{paused=reducedMotion()||paused;if(reducedMotion())$('auto-rotate').checked=false;document.documentElement.dataset.reducedMotion=String(reducedMotion());createScene();renderUI();});
+small.addEventListener('change',()=>{needsPaint=true;requestAnimationFrame(()=>globe?.resize());});
+media.addEventListener('change',()=>{paused=reducedMotion()||paused;if(reducedMotion())$('auto-rotate').checked=false;document.documentElement.dataset.reducedMotion=String(reducedMotion());if(globe)createScene();renderUI();});
 if(reducedMotion()){$('auto-rotate').checked=false;$('motion-note').textContent='当前为低动态模式，默认暂停并关闭自动旋转。';}
 document.documentElement.dataset.reducedMotion=String(reducedMotion());if(sceneMode==='reactor')draft.cycles=1;$('scenario').value=draft.scenario;$('market').value=draft.market;$('cycle-limit').value=String(draft.cycles);if(saved)$('save-note').textContent=dirty()?'已恢复本浏览器草稿；点击应用后才影响运行。':'已恢复草稿，内容与当前运行配置一致。';
-createScene();renderRoster();renderUI();if(reducedMotion())notice('低动态模式默认暂停，可单步推进或继续演示。');
+if(reducedMotion())notice('低动态模式默认暂停，可单步推进或继续演示。');
 function syncVisual(){visualModel.elapsed=research.time;visualModel.handoffs=research.summary().complete;businessJobs=businessMotion.update(workspaceSim,tradingDesk.snapshot(),research);visualModel.coordinationJobs=mergeMotionJobs(businessJobs,researchMotionJobs(research));visualModel.visualRoles=businessJobs.flatMap(j=>j.roles);}
 
-function animate(now){if(disposed)return;const dt=previousTime?Math.max(0,(now-previousTime)/1000):.016;previousTime=now;tradingDesk.tick(Math.min(dt,.1));if(!paused){research.advance(Math.min(dt,.1)*speed,{busyRoles:businessJobs.flatMap(j=>j.roles)});if(!model.completed){model.advance(Math.min(dt,.1));tickSources(model);}}tradingDesk.discover(research);product.tick(dt);workbenchTerminal?.tick(dt);syncVisual();const visible=document.body.dataset.page==='workbench'&&(!small.matches||document.body.dataset.mobileView==='network');if(visible&&(!paused||globe.needsRender||needsPaint)){globe.update(visualModel,Math.min(dt,.2),!paused,{ambient:false,forceUI:needsPaint});needsPaint=false;}uiElapsed+=dt;if(uiElapsed>=.18&&document.body.dataset.page==='workbench'){renderUI();uiElapsed=0;}frame=requestAnimationFrame(animate);}
-document.addEventListener('visibilitychange',()=>{cancelAnimationFrame(frame);if(!document.hidden){previousTime=performance.now();needsPaint=true;frame=requestAnimationFrame(animate);}});window.addEventListener('pagehide',e=>{cancelAnimationFrame(frame);if(e.persisted)researchJobs?.leave();else researchJobs?.destroy();if(!e.persisted){disposed=true;globe.dispose();}});window.addEventListener('pageshow',e=>{if(e.persisted){researchJobs?.resumeVisible();previousTime=performance.now();needsPaint=true;frame=requestAnimationFrame(animate);}});frame=requestAnimationFrame(animate);
+function animate(now){frame=0;backgroundTick=0;if(disposed||document.hidden)return;const dt=previousTime?Math.max(0,(now-previousTime)/1000):.016;previousTime=now;tradingDesk.tick(Math.min(dt,.1));if(!paused){research.advance(Math.min(dt,.1)*speed,{busyRoles:businessJobs.flatMap(j=>j.roles)});if(!model.completed){model.advance(Math.min(dt,.1));tickSources(model);}}tradingDesk.discover(research);product.tick(dt);workbenchTerminal?.tick(dt);syncVisual();const visible=document.body.dataset.page==='workbench'&&(!small.matches||document.body.dataset.mobileView==='network');if(visible&&globe&&(!paused||globe.needsRender||needsPaint)){globe.update(visualModel,Math.min(dt,.2),!paused,{ambient:false,forceUI:needsPaint});needsPaint=false;}uiElapsed+=dt;if(uiElapsed>=.18&&document.body.dataset.page==='workbench'){renderUI();uiElapsed=0;}scheduleTick();}
+function stopTick(){
+ cancelAnimationFrame(frame);
+ clearTimeout(backgroundTick);
+ frame=0;
+ backgroundTick=0;
+}
+function scheduleTick(){
+ if(disposed||document.hidden||frame||backgroundTick)return;
+ if(document.body.dataset.page==='workbench')frame=requestAnimationFrame(animate);
+ else backgroundTick=setTimeout(()=>animate(performance.now()),80);
+}
+function resumeTick(){
+ stopTick();
+ previousTime=performance.now();
+ needsPaint=true;
+ scheduleTick();
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTick();else resumeTick();});
+window.addEventListener('pagehide',event=>{
+ stopTick();
+ if(event.persisted)researchJobs?.leave();
+ else {researchJobs?.destroy();disposed=true;globe?.dispose();}
+});
+window.addEventListener('pageshow',event=>{if(event.persisted){researchJobs?.resumeVisible();resumeTick();}});
+scheduleTick();
 
-const product=createProduct({getTeamContext:()=>({model:visualModel,running:!paused&&!stopped,reducedMotion:reducedMotion()}),onOpenResearch:symbol=>researchBoard.open(symbol),onResearchStart(){paused=false;stopped=false;needsPaint=true;},workspace:workspaceSim,researchModel:research,onHandoff(item){importedResearch=item;tradingDesk.handoff(item);},desk:tradingDesk,model,async research(market,item){if(tradingDesk.snapshot().state==='running')return '请先暂停当前模拟运行，再发起新的研究。';const symbol=market.split('/')[0];if(researchJobs){researchBoard.open(symbol);return pair('请在研究详情中确认开始研究。','Confirm the research request in its details.');}const error=await workspaceSim.requestResearch(symbol,{title:item?.title||market+' · 补充研究',href:routeSearch()});if(error)return error;paused=false;stopped=false;researchBoard.open(symbol);return null;},resize(){workbenchTerminal?.refresh();requestAnimationFrame(()=>globe.resize());}});
+const product=createProduct({getTeamContext:()=>({model:visualModel,running:!paused&&!stopped,reducedMotion:reducedMotion()}),onOpenResearch:symbol=>researchBoard.open(symbol),onResearchStart(){paused=false;stopped=false;needsPaint=true;},workspace:workspaceSim,researchModel:research,onHandoff(item){importedResearch=item;tradingDesk.handoff(item);},desk:tradingDesk,model,async research(market,item){if(tradingDesk.snapshot().state==='running')return '请先暂停当前模拟运行，再发起新的研究。';const symbol=market.split('/')[0];if(researchJobs){researchBoard.open(symbol);return pair('请在研究详情中确认开始研究。','Confirm the research request in its details.');}const error=await workspaceSim.requestResearch(symbol,{title:item?.title||market+' · 补充研究',href:routeSearch()});if(error)return error;paused=false;stopped=false;researchBoard.open(symbol);return null;},resize(){if(document.body.dataset.page==='workbench'){void ensureWorkbench();resumeTick();}workbenchTerminal?.refresh();requestAnimationFrame(()=>globe?.resize());}});
 
-workbenchTerminal=createWorkbenchTerminal({research,privateUI,getHandoff:()=>importedResearch,getJobs:()=>visualModel.coordinationJobs,desk:tradingDesk,workspace:workspaceSim,onSelect(id){selected=id;globe.focus(id,false);needsPaint=true;if(small.matches){document.body.dataset.mobileView='network';window.dispatchEvent(new Event('resize'));}},onOpen:symbol=>researchBoard.open(symbol),onResize(){requestAnimationFrame(()=>{globe.resize();needsPaint=true;});}});
+function ensureWorkbench(){
+ if(workbenchTerminal)return Promise.resolve();
+ if(!workbenchLoading){
+  const stage=$('globe');
+  stage.setAttribute('aria-busy','true');
+  stage.replaceChildren();
+  const status=document.createElement('p');
+  status.className='workbench-loading-status';
+  status.textContent=pair('正在加载工作台…','Loading the workbench…');
+  stage.append(status);
+  workbenchLoading=Promise.all([
+   import('./workbench-terminal.mjs?v=20261123v'),
+   workbenchView==='photonic'?import('./photonic-workbench.mjs'):import('./reactor.js')
+  ]).then(([terminal,scene])=>{
+   if(disposed||document.body.dataset.page!=='workbench')return;
+   ({createPhotonicWorkbench,createReactor}=scene);
+   createScene();
+   workbenchTerminal=terminal.createWorkbenchTerminal({research,privateUI,getHandoff:()=>importedResearch,getJobs:()=>visualModel.coordinationJobs,desk:tradingDesk,workspace:workspaceSim,onSelect(id){selected=id;globe?.focus(id,false);needsPaint=true;if(small.matches){document.body.dataset.mobileView='network';window.dispatchEvent(new Event('resize'));}},onOpen:symbol=>researchBoard.open(symbol),onResize(){requestAnimationFrame(()=>{globe?.resize();needsPaint=true;});}});
+   renderRoster();
+   renderUI();
+  }).catch(error=>{
+   console.warn('Workbench resources unavailable',error);
+   status.textContent=pair('工作台暂未加载。','The workbench could not load.');
+   const retry=document.createElement('button');retry.type='button';retry.className='button secondary';
+   retry.textContent=pair('重试','Retry');retry.onclick=()=>location.reload();
+   status.append(' ',retry);
+  }).finally(()=>{
+   stage.removeAttribute('aria-busy');
+   workbenchLoading=null;
+  });
+ }
+ return workbenchLoading;
+}
 const immersiveButton=document.createElement('button');immersiveButton.type='button';immersiveButton.className='photonic-expand';immersiveButton.setAttribute('data-localized-ui','');
-function setImmersive(value){document.body.dataset.photonicImmersive=String(value);immersiveButton.setAttribute('aria-pressed',String(value));immersiveButton.innerHTML=uiGlyph(value?'collapse':'expand');immersiveButton.title=value?pair('返回工作台','Return'):pair('全屏视图','Expand');immersiveButton.setAttribute('aria-label',immersiveButton.title);requestAnimationFrame(()=>globe.resize());}
+function setImmersive(value){document.body.dataset.photonicImmersive=String(value);immersiveButton.setAttribute('aria-pressed',String(value));immersiveButton.innerHTML=uiGlyph(value?'collapse':'expand');immersiveButton.title=value?pair('返回工作台','Return'):pair('全屏视图','Expand');immersiveButton.setAttribute('aria-label',immersiveButton.title);requestAnimationFrame(()=>globe?.resize());}
 immersiveButton.addEventListener('click',()=>setImmersive(document.body.dataset.photonicImmersive!=='true'));
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&document.body.dataset.photonicImmersive==='true')setImmersive(false);});
 document.querySelector('.stage-controls').prepend(immersiveButton);setImmersive(false);
-document.querySelector('.terminal-data-toggle').addEventListener('click',()=>{if(document.body.dataset.photonicImmersive==='true')setImmersive(false);},{capture:true});
+document.addEventListener('click',event=>{
+ if(document.body.dataset.photonicImmersive==='true'&&event.target.closest('.terminal-data-toggle'))setImmersive(false);
+},{capture:true});
 document.addEventListener('hive:locale',()=>setImmersive(document.body.dataset.photonicImmersive==='true'));
 document.addEventListener('hive:workbench-information',()=>{if(document.body.dataset.photonicImmersive==='true')setImmersive(false);});
 

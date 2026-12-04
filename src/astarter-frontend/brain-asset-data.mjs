@@ -2,7 +2,7 @@ import snapshot from './brain-evidence/asset-catalog.json' with {type:'json'};
 import rankSnapshot from './brain-evidence/market-cap-top20.json' with {type:'json'};
 import {approvedTokenImageURL} from './brand-icons.mjs';
 import {hourlySeries,normalizeHubResource} from './market-hub-data.mjs';
-import {fetchWatchAssets, searchWatchAssets, watchAssetKey} from './market-watchlist.mjs';
+import {fetchWatchAssets, searchWatchAssets, watchAssetKey} from './market-watch-assets.mjs';
 
 import {getTradfiAsset,refreshTradfiAsset} from './brain-tradfi-assets.mjs';
 

@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {sharedOutputURL} from './assistant-analysis.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -57,7 +58,7 @@ test('shared assistant links use the chat path and keep the conversation in the 
 
 test('edition switches open each home with only the chosen locale',async()=>{
  const page=await request('/lite?lang=zh');
- assert.equal(page.status,200);assert.match(page.body,/class="topbar"/);assert.match(page.body,/src="\/app\.js(?:\?|")/);
+ assert.equal(page.status,200);assert.match(page.body,/class="topbar"/);assert.match(page.body,/src="\/app-entry\.mjs" data-app-entry/);
  assert.equal(routePage(routeSearch(new URL("/lite?mode=practice",SITE_ORIGIN))),"lite");
  assert.equal((await request('/?page=lite&mode=practice')).headers.Location,'/lite?mode=practice');
  const context={asset:'eth',signalId:'ETH:1m:1795000000000',lang:'zh',mode:'practice',wallet:'private'};
@@ -67,4 +68,19 @@ test('edition switches open each home with only the chosen locale',async()=>{
  const lite=new URL(liteHrefFromFull(context),SITE_ORIGIN);
  assert.equal(lite.pathname,'/lite');assert.deepEqual(Object.fromEntries(lite.searchParams),{lang:'zh'});
  assert.equal(fullHrefFromLite({...context,signalId:'practice:ETH:123'}),'/?lang=zh');
+});
+
+test('server prepares the current route styles and Brain poster without requesting other page styles',()=>{
+ const template=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+ const render=id=>{
+  const route=routes.find(route=>route.id===id);
+  return pageHtml(template,route,new URL(route.path,SITE_ORIGIN));
+ };
+ const brain=render('brain'),markets=render('markets'),workbench=render('workbench');
+ assert.match(brain,/rel="preload" as="style" href="\/brain-cortexa\.css"/);
+ assert.doesNotMatch(markets,/rel="preload" as="style" href="\/brain-cortexa\.css"/);
+ assert.match(markets,/<link href="\/data-center\.css" rel="stylesheet"/);
+ assert.doesNotMatch(brain,/<link href="\/data-center\.css" rel="stylesheet"/);
+ assert.match(workbench,/<link href="\/workbench-terminal\.css" rel="stylesheet"/);
+ assert.doesNotMatch(markets,/<link href="\/workbench-terminal\.css" rel="stylesheet"/);
 });

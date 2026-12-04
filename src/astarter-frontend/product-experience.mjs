@@ -1,3 +1,5 @@
+import {escapeUI} from './ui-primitives.mjs';
+export {escapeUI} from './ui-primitives.mjs';
 import {accessPanel} from './trading-access-view.mjs';
 import {ACCESS_COPY} from './trading-access.mjs?v=20261120c';
 import {uiIcon} from './connections.mjs?v=20261120c';
@@ -6,7 +8,7 @@ import {L,label} from './execution-views.mjs';
 import {CATALOG,strategyById} from './strategy-catalog.mjs';
 import {pageHead} from './product-views.mjs';
 import {capabilityDirectory} from './platform-context.mjs';
-export const escapeUI=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
 const e=escapeUI;
 const num=v=>Number(v||0).toLocaleString('en-US',{maximumFractionDigits:2});
 const b=(zh,en,action,id='',primary=false,disabled=false)=>`<button type="button" class="p-button ${primary?'p-primary':''}" data-biz="${action}" data-id="${e(id)}" ${disabled?'disabled':''}>${L(zh,en)}</button>`;

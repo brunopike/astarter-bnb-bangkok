@@ -1,7 +1,7 @@
 import {brainAssetKey,filterBrainCatalog,searchBrainAssets,savedBrainRanking,fetchBrainRanking} from './brain-asset-data.mjs';
-import {watchAssetIcon} from './market-watchlist.mjs';
+import {watchAssetIcon} from './market-watch-assets.mjs';
 import {brainChainName} from './brain-research-scope.mjs';
-import {uiGlyph} from './product-composition.mjs';
+import {uiGlyph} from './ui-primitives.mjs';
 
 export const networkScope='all';
 export const archiveScope='eth-merge';

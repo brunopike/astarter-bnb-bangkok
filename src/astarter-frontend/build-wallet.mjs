@@ -21,6 +21,7 @@ function withSignatureView(source){
 // RainbowKit 2.2 puts discovered extensions and recent wallets ahead of configured groups.
 // Apply the preference after discovery so the actual injected connector and keyboard order stay intact.
 const walletPicker={name:'astarter-wallet-picker',setup(builder){
+ builder.onResolve({filter:/^\.\/wallet-session\.mjs$/},()=>({path:'/wallet-session.mjs',external:true}));
  builder.onLoad({filter:/[\\/]@rainbow-me[\\/]rainbowkit[\\/]dist[\\/]index\.js$/},async({path})=>{
   const source=withSignatureView(await readFile(path,'utf8')),anchor='return walletConnectors;';
   if(source.split(anchor).length!==2)throw Error('Check the RainbowKit wallet ordering hook after upgrading.');
@@ -32,7 +33,7 @@ const walletPicker={name:'astarter-wallet-picker',setup(builder){
   return {contents:`import {prioritizeBinanceWallets,bindWalletLocale} from ${JSON.stringify(helper)};\n`+contents,loader:'js'};
  });
 }};
-const result=await build({entryPoints:['header-wallet.jsx'],outdir:'wallet-ui',entryNames:'header-wallet',bundle:true,plugins:[walletPicker],external:['/wallet-ui/*'],metafile:true,write:false,splitting:true,format:'esm',platform:'browser',target:['es2022'],minify:true,legalComments:'linked',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','__WALLETCONNECT_PROJECT_ID__':JSON.stringify(projectId)},loader:{'.svg':'dataurl','.png':'dataurl'},logLevel:'info'});
+const result=await build({entryPoints:['header-wallet.jsx'],outdir:'wallet-ui',entryNames:'header-wallet',bundle:true,plugins:[walletPicker],external:['/wallet-ui/*','/wallet-session.mjs'],metafile:true,write:false,splitting:true,format:'esm',platform:'browser',target:['es2022'],minify:true,legalComments:'linked',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','__WALLETCONNECT_PROJECT_ID__':JSON.stringify(projectId)},loader:{'.svg':'dataurl','.png':'dataurl'},logLevel:'info'});
 await mkdir('wallet-ui',{recursive:true});
 // Keep old hashed chunks usable by open tabs; publish the entry only after its dependencies exist.
 for(const file of result.outputFiles.sort((a,b)=>Number(a.path.endsWith('/header-wallet.js'))-Number(b.path.endsWith('/header-wallet.js')))){

@@ -4,11 +4,11 @@ import { evidenceRoleState } from './evidence-process.mjs';
 import { createResearchJournal } from './research-journal.js';
 import { sourceValue, seriesValue } from './research-state.mjs';
 import { ROLES } from './simulation.mjs';
-import { reactorRoleColor } from './reactor.js';
 import { L } from './execution-views.mjs';
 
 // Deterministic synthetic series. They are presentation data, not market quotes.
 const $=id=>document.getElementById(id);
+const reactorRoleColor=id=>RESEARCH_GROUPS.find(group=>group.roles.includes(id))?.color||RESEARCH_GROUPS[0].color;
 const colors=[1,4,2,0,3].map(i=>RESEARCH_GROUPS[i].color);
 const sourceColors=Object.fromEntries([['depth',0],['trend',3],['macro',5],['social',2],['chain',1],['risk',4]].map(([key,i])=>[key,RESEARCH_GROUPS[i].color]));
 const value=seriesValue;

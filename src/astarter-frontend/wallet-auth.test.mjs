@@ -32,6 +32,19 @@ test('browser wallet deadlines leave room for issuer calls and the hosted verifi
  assert.equal(calls.length,5);assert.ok(calls.every(c=>c.options.credentials==='same-origin'&&c.options.cache==='no-store'));
 });
 
+test('parallel wallet readers share only the current pending session request',async t=>{
+ const responses=[];
+ t.mock.method(globalThis,'fetch',()=>new Promise(resolve=>responses.push(resolve)));
+ const first=walletRequest('session'),second=walletRequest('session');
+ assert.equal(responses.length,1);
+ responses.shift()(Response.json({session:null}));
+ assert.deepEqual(await Promise.all([first,second]),[{session:null},{session:null}]);
+ const next=walletRequest('session');
+ assert.equal(responses.length,1);
+ responses.shift()(Response.json({session:null}));
+ await next;
+});
+
 test('pending referrals stay in the current tab through failed signing and are sent only with verification',async()=>{
  const values=new Map(),storage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)},code='A'.repeat(32),calls=[];
  let fail=true;

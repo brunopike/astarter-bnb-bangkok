@@ -1,4 +1,4 @@
-export async function walletRequest(path,body){
+async function requestWallet(path,body){
  const response=await fetch('/api/wallet/'+path,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(path==='verify'?35000:['nonce','message'].includes(path)?15000:10000),...(body!==undefined?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
  const unavailable=()=>Object.assign(Error('wallet-service-unavailable'),{status:response.status>=500?response.status:503});
  let data;try{data=await response.json();}catch{throw unavailable();}
@@ -7,6 +7,22 @@ export async function walletRequest(path,body){
  if(path==='nonce'&&(typeof data.nonce!=='string'||!data.nonce)||path==='message'&&(typeof data.message!=='string'||!data.message))throw unavailable();
  if(['session','verify','logout'].includes(path)&&(!Object.hasOwn(data,'session')||data.session!==null&&(!data.session||typeof data.session!=='object'||typeof data.session.address!=='string'||!/^0x[0-9a-f]{40}$/i.test(data.session.address)||data.session.chain!==56||!Number.isFinite(data.session.expires)||data.session.expires<=0)||path==='verify'&&data.session===null))throw unavailable();
  return data;
+}
+
+let pendingSession;
+export function walletRequest(path,body){
+ if(path==='session'&&body===undefined){
+  if(!pendingSession){
+   const request=requestWallet(path).finally(()=>{if(pendingSession===request)pendingSession=null;});
+   pendingSession=request;
+  }
+  return pendingSession;
+ }
+ if(path==='verify'||path==='logout'){
+  pendingSession=null;
+  return requestWallet(path,body).finally(()=>{pendingSession=null;});
+ }
+ return requestWallet(path,body);
 }
 
 const REFERRAL_KEY='astarter.wallet.referral.v1';

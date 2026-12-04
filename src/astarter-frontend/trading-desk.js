@@ -1,3 +1,4 @@
+import {walletRequest} from './wallet-session.mjs';
 import {t} from './locale.mjs';
 import {refreshNumberInputs} from './product-number-input.mjs';
 import {strategyById} from './strategy-catalog.mjs';
@@ -155,7 +156,7 @@ export function createTradingDesk({model,market,prepare,notice,getResearchContex
   if(walletBookAccount!==account||!book)return;
   walletBook=book;connections=attachWalletBook(normalizeConnections(connections));document.dispatchEvent(new CustomEvent('hive:access'));
  }
- async function readSignedWallet(){try{const response=await fetch('/api/wallet/session',{cache:'no-store',credentials:'same-origin',headers:{Accept:'application/json'}});if(!response.ok)return null;return sessionWallet(await response.json());}catch{return null;}}
+ async function readSignedWallet(){try{return sessionWallet(await walletRequest('session'));}catch{return null;}}
  async function currentSignedWallet(){const wallet=await readSignedWallet();signedWallet=wallet;return wallet;}
  function saveConnections(next,category){try{const safe=normalizeConnections(applySignedWallet(overlayChecked(next),signedWallet)),value=JSON.stringify(safe);localStorage.setItem(STORAGE,value);if(localStorage.getItem(STORAGE)!==value)throw Error();connections=attachWalletBook(safe);accessRuntime.configure(connections,category);accessChanged({invalidate:false});return null;}catch{return '保存失败，配置未应用。';}}
  async function refreshCheckedTrading(body){

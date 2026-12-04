@@ -1,6 +1,7 @@
 import {serveSitePage} from './site-seo.mjs';
 import {handleWalletAuth,readWalletSession} from './wallet-auth.mjs';
 import http from 'node:http';
+import {createHash} from 'node:crypto';
 import handleAssistantChat from './api/assistant-chat.mjs';
 import {handleCommerce} from './commerce-api.mjs';
 import {handleNotifications,startNotifications} from './notification-service.mjs';
@@ -40,8 +41,10 @@ if(!localSimOwner){
   startNotifications();
 }
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.woff2': 'font/woff2', '.svg':'image/svg+xml', '.webp':'image/webp', '.png':'image/png', '.txt':'text/plain; charset=utf-8' };
+const assetVersions=new Map();
 http.createServer(async (req, res) => {
-  const file = new URL(req.url, 'http://127.0.0.1').pathname.slice(1) || 'index.html';
+  const url = new URL(req.url, 'http://127.0.0.1');
+  const file = url.pathname.slice(1) || 'index.html';
   res.setHeader('X-App-Build', 'hive-motion-0.35-integrated');
   res.setHeader('X-App-Mode', 'simulation-only');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -116,7 +119,21 @@ http.createServer(async (req, res) => {
     }
     info??=await stat(full);
     if(!info.isFile())throw Error('NOT_A_FILE');
-    const cache=staticCacheControl(file,req.url);
+    let content;
+    let cacheURL=req.url;
+    const version=url.searchParams.get('v');
+    if (/^[a-f0-9]{12}$/.test(version||'') && /\.(?:css|m?js|woff2|webp|svg|png|glb)$/.test(file)) {
+      const etag=staticEtag(info.size,info.mtimeMs);
+      let entry=assetVersions.get(full);
+      if (entry?.etag!==etag) {
+        content=await readFile(full);
+        const hash=createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex').slice(0,12);
+        entry={etag,hash};
+        assetVersions.set(full,entry);
+      }
+      if(entry.hash!==version)cacheURL=url.pathname;
+    }
+    const cache=staticCacheControl(file,cacheURL);
     if(cache!=='no-store'){
       const etag=staticEtag(info.size,info.mtimeMs);
       res.setHeader('Cache-Control',cache);
@@ -125,7 +142,7 @@ http.createServer(async (req, res) => {
         res.writeHead(304);res.end();return;
       }
     }
-    const content=req.method==='HEAD'?undefined:await readFile(full);
+    content=req.method==='HEAD'?undefined:(content??await readFile(full));
     res.writeHead(200, { 'Content-Type': path.extname(file)==='.glb'?'model/gltf-binary':types[path.extname(file)] || 'application/octet-stream' });
     res.end(content);
   } catch { res.writeHead(404,{'Cache-Control':'no-store'}); res.end('Not found'); }

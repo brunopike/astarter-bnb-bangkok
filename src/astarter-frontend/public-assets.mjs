@@ -25,6 +25,7 @@ for(const dir of ['brain-evidence/archive','brain-evidence/tradfi']){
     if(isBrainHistoryFile(file)||file==='brain-evidence/archive/LICENSE.txt')allowed.add(file);
   }
 }
+for(const file of ['page-styles.mjs','app-entry.mjs','brain-entry.mjs','ui-primitives.mjs','market-watch-assets.mjs','optical-face.mjs'])allowed.add(file);
 allowed.add('brain-raw-archive.mjs');
 allowed.add('brain-tradfi-archive.mjs');
 allowed.add('brain-research-archives.mjs');

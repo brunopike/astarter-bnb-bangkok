@@ -1,6 +1,6 @@
 import {notes as archiveNotes} from './brain-case-notes.mjs';
 import {tradfiGroups} from './brain-tradfi-assets.mjs';
-import {watchChain} from './market-watchlist.mjs';
+import {watchChain} from './market-watch-assets.mjs';
 
 const pair=(zh,en)=>[zh,en];
 const missing=pair('暂无数据','Unavailable');
